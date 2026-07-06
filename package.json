@@ -1,0 +1,19 @@
+{
+  "name": "opentunes",
+  "productName": "OpenTunes",
+  "version": "0.1.0",
+  "description": "Simple local music player with rich metadata tags (BPM, key, rating, import date)",
+  "main": "main.js",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "start:nix": "nix shell nixpkgs#electron --command electron ."
+  },
+  "devDependencies": {
+    "electron": "^43.0.0"
+  },
+  "dependencies": {
+    "music-metadata": "^11.13.0",
+    "node-taglib-sharp": "^6.0.3"
+  }
+}

@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; media-src file: blob:; style-src 'self'; img-src 'self' data:" />
+  <title>OpenTunes</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app">
+    <header id="topbar">
+      <div id="logo">
+        <span id="logo-mark">&#9835;</span>
+        <span id="logo-text">OpenTunes</span>
+      </div>
+      <input id="search" type="text" spellcheck="false"
+             placeholder="Search  (try: bpm:120-128  key:Am  rating:>=4  imported:2026)" />
+      <div id="columns-wrap">
+        <button id="btn-columns">Columns &#9662;</button>
+        <div id="columns-menu" class="hidden"></div>
+      </div>
+    </header>
+
+    <div id="content">
+      <aside id="sidebar">
+        <nav>
+          <button id="nav-all" class="nav-item active">All Tracks</button>
+        </nav>
+        <div class="sidebar-section">
+          <button id="btn-add-folder" class="sidebar-btn">+ Add Folder</button>
+          <button id="btn-rescan" class="sidebar-btn">&#8635; Rescan</button>
+        </div>
+        <div id="folder-list" class="sidebar-section"></div>
+        <div id="sidebar-footer">
+          <span id="track-count"></span>
+          <span id="scan-status"></span>
+        </div>
+      </aside>
+
+      <main id="main">
+        <div id="table-container">
+          <table id="tracks">
+            <thead><tr id="header-row"></tr></thead>
+            <tbody id="track-rows"></tbody>
+          </table>
+          <div id="empty-state" class="hidden">
+            <p>Your library is empty.</p>
+            <button id="btn-add-folder-empty" class="accent-btn">Add a music folder</button>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <footer id="playerbar">
+      <div id="transport">
+        <button id="btn-prev" title="Previous">&#9198;</button>
+        <button id="btn-play" title="Play/Pause">&#9654;</button>
+        <button id="btn-next" title="Next">&#9197;</button>
+      </div>
+      <div id="wave-wrap">
+        <span id="time-current">0:00</span>
+        <canvas id="waveform" title="Click to seek"></canvas>
+        <span id="time-total">0:00</span>
+      </div>
+      <div id="now-playing">
+        <div id="np-title">&nbsp;</div>
+        <div id="np-artist">&nbsp;</div>
+      </div>
+      <div id="volume-wrap">
+        <span id="vol-icon">&#128266;</span>
+        <input id="volume" type="range" min="0" max="100" value="80" />
+      </div>
+    </footer>
+  </div>
+
+  <div id="modal-backdrop" class="hidden">
+    <div id="edit-modal">
+      <h2>Edit Tags</h2>
+      <div id="edit-file" title=""></div>
+      <form id="edit-form">
+        <label>Title <input name="title" type="text" /></label>
+        <label>Artist <input name="artist" type="text" /></label>
+        <label>Album <input name="album" type="text" /></label>
+        <div class="form-row">
+          <label>Release year <input name="year" type="number" min="0" max="9999" /></label>
+          <label>BPM <input name="bpm" type="number" min="0" max="999" /></label>
+          <label>Key <input name="key" type="text" placeholder="e.g. Am, 8A" /></label>
+        </div>
+        <label>Rating
+          <div id="edit-rating" class="stars" tabindex="0"></div>
+        </label>
+        <div id="edit-warning" class="hidden"></div>
+        <div class="modal-actions">
+          <button type="button" id="btn-cancel-edit">Cancel</button>
+          <button type="submit" class="accent-btn">Save</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="renderer.js"></script>
+</body>
+</html>
