@@ -1,0 +1,44 @@
+'use strict';
+
+// Web API shim. In Electron the preload script has already defined window.api
+// and this file does nothing. In a browser it provides the same interface,
+// backed by the OpenTunes web server (web/server.js).
+if (!window.api) {
+  const json = (url, options) => fetch(url, options).then((r) => r.json());
+  const jsonBody = (body) => ({
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+
+  const scanHandlers = [];
+  const events = new EventSource('/api/events');
+  events.addEventListener('scan', (e) => {
+    const progress = JSON.parse(e.data);
+    for (const cb of scanHandlers) cb(progress);
+  });
+
+  const audioUrl = (path) => '/api/audio?path=' + encodeURIComponent(path);
+
+  window.api = {
+    getLibrary: () => json('/api/library'),
+    addFolder: async () => {
+      const folder = window.prompt('Path to a music folder on the server:');
+      if (!folder || !folder.trim()) return json('/api/library');
+      const result = await json('/api/folders', { method: 'POST', ...jsonBody({ path: folder.trim() }) });
+      if (result.error) {
+        window.alert(result.error);
+        return json('/api/library');
+      }
+      return result;
+    },
+    rescan: () => json('/api/rescan', { method: 'POST' }),
+    saveTags: (path, tags) => json('/api/tracks/tags', { method: 'PUT', ...jsonBody({ path, tags }) }),
+    readAudio: async (path) => {
+      const res = await fetch(audioUrl(path));
+      if (!res.ok) return null;
+      return new Uint8Array(await res.arrayBuffer());
+    },
+    audioUrl,
+    onScanProgress: (cb) => scanHandlers.push(cb),
+  };
+}

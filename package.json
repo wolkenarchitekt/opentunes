@@ -7,12 +7,14 @@
   "license": "MIT",
   "scripts": {
     "start": "electron .",
-    "start:nix": "nix shell nixpkgs#electron --command electron ."
+    "start:nix": "nix shell nixpkgs#electron --command electron .",
+    "web": "node web/server.js"
   },
   "devDependencies": {
     "electron": "^43.0.0"
   },
   "dependencies": {
+    "express": "^5.2.1",
     "music-metadata": "^11.13.0",
     "node-taglib-sharp": "^6.0.3"
   }

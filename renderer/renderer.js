@@ -287,12 +287,6 @@ function updateRowHighlights() {
 
 /* ---------- Playback ---------- */
 
-function toFileUrl(p) {
-  let normalized = p.replace(/\\/g, '/');
-  if (!normalized.startsWith('/')) normalized = '/' + normalized;
-  return 'file://' + normalized.split('/').map(encodeURIComponent).join('/');
-}
-
 function trackByPath(path) {
   return state.tracks.find((t) => t.path === path) || null;
 }
@@ -302,8 +296,9 @@ function playTrack(path) {
   if (!track) return;
   state.playingPath = path;
   state.selectedPath = path;
-  audio.src = toFileUrl(path);
+  audio.src = window.api.audioUrl(path);
   audio.play().catch(() => {});
+  prefetchNextTrack();
   $('np-title').textContent = track.title;
   $('np-artist').textContent = track.artist || ' ';
   loadWaveform(path);
@@ -415,6 +410,20 @@ function drawWaveform() {
     ctx.fillStyle = played ? '#ffb399' : '#e0e0e0';
     ctx.fillRect(x, topHeight + 2, barWidth, Math.max(1, peak * bottomHeight));
   }
+}
+
+// Warm the HTTP/disk cache with the next track in the current view so the
+// transition on "ended" (or next-click) starts with no fetch delay. In the
+// Electron build audio comes from file:// and this is unnecessary, so skip it.
+let prefetchedPath = null;
+function prefetchNextTrack() {
+  const url = window.api.audioUrl(state.playingPath);
+  if (!url.startsWith('/')) return;
+  const index = state.view.findIndex((t) => t.path === state.playingPath);
+  const next = index === -1 ? null : state.view[index + 1];
+  if (!next || next.path === prefetchedPath) return;
+  prefetchedPath = next.path;
+  fetch(window.api.audioUrl(next.path)).then((r) => r.arrayBuffer()).catch(() => {});
 }
 
 function stepTrack(offset) {
