@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, protocol } = require('electron');
 const path = require('path');
 const fsp = require('fs/promises');
 const { Library } = require('./lib/library');
@@ -36,6 +36,22 @@ function registerIpc() {
   });
 
   ipcMain.handle('track:save-tags', (_event, filePath, tags) => library.saveTags(filePath, tags));
+
+  ipcMain.handle('waveform:get', (_event, filePath) => library.getWaveform(filePath));
+  ipcMain.handle('waveform:save', (_event, filePath, peaks) => library.saveWaveform(filePath, peaks));
+}
+
+// Serves embedded cover art as cover://local/?path=<track path>, so the
+// renderer can use plain <img> tags just like the web version does.
+function registerCoverProtocol() {
+  protocol.handle('cover', async (request) => {
+    const filePath = new URL(request.url).searchParams.get('path');
+    const cover = filePath ? await library.readCover(filePath) : null;
+    if (!cover) return new Response('No cover art', { status: 404 });
+    return new Response(cover.data, {
+      headers: { 'Content-Type': cover.format, 'Cache-Control': 'public, max-age=3600' },
+    });
+  });
 }
 
 function createWindow() {
@@ -60,6 +76,7 @@ app.whenReady().then(async () => {
   library = new Library(app.getPath('userData'));
   await library.load();
   registerIpc();
+  registerCoverProtocol();
   createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

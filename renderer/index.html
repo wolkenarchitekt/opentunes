@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; media-src 'self' file: blob:; style-src 'self'; img-src 'self' data:" />
+        content="default-src 'self'; media-src 'self' file: blob:; style-src 'self'; img-src 'self' data: cover:" />
   <title>OpenTunes</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -64,8 +64,11 @@
         <span id="time-total">0:00</span>
       </div>
       <div id="now-playing">
-        <div id="np-title">&nbsp;</div>
-        <div id="np-artist">&nbsp;</div>
+        <span id="np-cover" class="cover-box"></span>
+        <div id="np-text">
+          <div id="np-title">&nbsp;</div>
+          <div id="np-artist">&nbsp;</div>
+        </div>
       </div>
       <div id="volume-wrap">
         <span id="vol-icon">&#128266;</span>

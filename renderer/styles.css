@@ -235,6 +235,38 @@ body {
 
 #tracks tbody td.col-title { color: var(--text); font-weight: 500; }
 
+#tracks .col-cover { width: 40px; padding: 4px 4px 4px 12px; }
+
+.cover-box {
+  display: block;
+  position: relative;
+  width: 28px;
+  height: 28px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--bg-active);
+  color: #b0b0b0;
+}
+
+/* ♪ placeholder, visible until an image loads over it */
+.cover-box::before {
+  content: '\266A';
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+}
+
+.cover-box img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
 #tracks tbody tr { cursor: default; }
 #tracks tbody tr:hover { background: var(--bg-hover); }
 #tracks tbody tr.selected { background: var(--bg-active); }
@@ -338,7 +370,20 @@ body {
   width: 220px;
   min-width: 0;
   flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
+
+#np-cover {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+}
+
+#np-cover::before { font-size: 16px; }
+
+#np-text { flex: 1; min-width: 0; }
 
 #np-title {
   font-size: 13px;

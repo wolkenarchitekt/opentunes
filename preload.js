@@ -12,6 +12,9 @@ contextBridge.exposeInMainWorld('api', {
   rescan: () => ipcRenderer.invoke('library:rescan'),
   saveTags: (path, tags) => ipcRenderer.invoke('track:save-tags', path, tags),
   readAudio: (path) => ipcRenderer.invoke('track:read-audio', path),
+  getWaveform: (path) => ipcRenderer.invoke('waveform:get', path),
+  saveWaveform: (path, peaks) => ipcRenderer.invoke('waveform:save', path, peaks),
   audioUrl: toFileUrl,
+  coverUrl: (path) => 'cover://local/?path=' + encodeURIComponent(path),
   onScanProgress: (cb) => ipcRenderer.on('scan:progress', (_event, progress) => cb(progress)),
 });

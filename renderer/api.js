@@ -38,7 +38,14 @@ if (!window.api) {
       if (!res.ok) return null;
       return new Uint8Array(await res.arrayBuffer());
     },
+    getWaveform: async (path) => {
+      const res = await fetch('/api/waveform?path=' + encodeURIComponent(path));
+      if (!res.ok) return null;
+      return (await res.json()).peaks;
+    },
+    saveWaveform: (path, peaks) => json('/api/waveform', { method: 'PUT', ...jsonBody({ path, peaks }) }),
     audioUrl,
+    coverUrl: (path) => '/api/cover?path=' + encodeURIComponent(path),
     onScanProgress: (cb) => scanHandlers.push(cb),
   };
 }

@@ -15,6 +15,7 @@ const state = {
 };
 
 const COLUMNS = [
+  { id: 'cover', label: 'Cover', type: 'cover' },
   { id: 'title', label: 'Title', type: 'text', always: true },
   { id: 'artist', label: 'Artist', type: 'text' },
   { id: 'album', label: 'Album', type: 'text' },
@@ -26,7 +27,10 @@ const COLUMNS = [
   { id: 'duration', label: 'Time', type: 'duration' },
 ];
 
-const DEFAULT_VISIBLE = ['title', 'artist', 'album', 'year', 'bpm', 'key', 'rating', 'importedAt', 'duration'];
+const DEFAULT_VISIBLE = ['cover', 'title', 'artist', 'album', 'year', 'bpm', 'key', 'rating', 'importedAt', 'duration'];
+
+// Versioned so saved column sets from before the cover column pick up the new default.
+const COLUMNS_STORAGE_KEY = 'visibleColumns.v2';
 
 const $ = (id) => document.getElementById(id);
 const audio = new Audio();
@@ -35,7 +39,7 @@ const audio = new Audio();
 
 function loadVisibleColumns() {
   try {
-    const saved = JSON.parse(localStorage.getItem('visibleColumns'));
+    const saved = JSON.parse(localStorage.getItem(COLUMNS_STORAGE_KEY));
     if (Array.isArray(saved) && saved.length) {
       state.visibleColumns = new Set(saved);
       state.visibleColumns.add('title');
@@ -46,7 +50,7 @@ function loadVisibleColumns() {
 }
 
 function saveVisibleColumns() {
-  localStorage.setItem('visibleColumns', JSON.stringify([...state.visibleColumns]));
+  localStorage.setItem(COLUMNS_STORAGE_KEY, JSON.stringify([...state.visibleColumns]));
 }
 
 function buildColumnsMenu() {
@@ -192,6 +196,12 @@ function renderHeader() {
   row.innerHTML = '';
   for (const col of visibleColumnDefs()) {
     const th = document.createElement('th');
+    th.classList.add(`col-${col.id}`);
+    if (col.type === 'cover') {
+      // Artwork column: no label, not sortable.
+      row.appendChild(th);
+      continue;
+    }
     if (['number', 'duration'].includes(col.type)) th.classList.add('num');
     let label = col.label;
     if (state.sort.column === col.id) {
@@ -224,6 +234,19 @@ function renderRows() {
       const td = document.createElement('td');
       td.className = `col-${col.id}`;
       switch (col.type) {
+        case 'cover': {
+          const box = document.createElement('span');
+          box.className = 'cover-box';
+          const img = document.createElement('img');
+          img.loading = 'lazy';
+          img.alt = '';
+          // Tracks without embedded art 404; drop the img so the ♪ placeholder shows.
+          img.addEventListener('error', () => img.remove());
+          img.src = window.api.coverUrl(track.path);
+          box.appendChild(img);
+          td.appendChild(box);
+          break;
+        }
         case 'rating': {
           const span = document.createElement('span');
           span.className = 'stars';
@@ -291,6 +314,18 @@ function trackByPath(path) {
   return state.tracks.find((t) => t.path === path) || null;
 }
 
+// Swaps the player-bar artwork; on a 404 (no embedded art) the img is
+// removed so the ♪ placeholder of .cover-box shows.
+function setNowPlayingCover(path) {
+  const box = $('np-cover');
+  box.innerHTML = '';
+  const img = document.createElement('img');
+  img.alt = '';
+  img.addEventListener('error', () => img.remove());
+  img.src = window.api.coverUrl(path);
+  box.appendChild(img);
+}
+
 function playTrack(path) {
   const track = trackByPath(path);
   if (!track) return;
@@ -299,6 +334,7 @@ function playTrack(path) {
   audio.src = window.api.audioUrl(path);
   audio.play().catch(() => {});
   prefetchNextTrack();
+  setNowPlayingCover(path);
   $('np-title').textContent = track.title;
   $('np-artist').textContent = track.artist || ' ';
   loadWaveform(path);
@@ -347,6 +383,30 @@ function computePeaks(audioBuffer, buckets) {
   return peaks;
 }
 
+// Decodes the track and computes peaks, persisting them via the api so the
+// next load (any session, any client) is instant. Returns null for
+// undecodable formats.
+async function decodeAndStorePeaks(path) {
+  try {
+    const data = await window.api.readAudio(path);
+    if (!data) return null;
+    const buf = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
+    const decoded = await getAudioCtx().decodeAudioData(buf);
+    const peaks = computePeaks(decoded, WAVE_BUCKETS);
+    window.api.saveWaveform(path, Array.from(peaks));
+    return peaks;
+  } catch {
+    return null;
+  }
+}
+
+function rememberPeaks(path, peaks) {
+  wave.cache.set(path, peaks);
+  if (wave.cache.size > WAVE_CACHE_MAX) {
+    wave.cache.delete(wave.cache.keys().next().value);
+  }
+}
+
 async function loadWaveform(path) {
   wave.loadingPath = path;
   if (wave.cache.has(path)) {
@@ -355,23 +415,13 @@ async function loadWaveform(path) {
     return;
   }
   wave.peaks = null;
-  drawWaveform(); // flat placeholder while decoding
-  try {
-    const data = await window.api.readAudio(path);
-    if (!data) return;
-    const buf = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
-    const decoded = await getAudioCtx().decodeAudioData(buf);
-    const peaks = computePeaks(decoded, WAVE_BUCKETS);
-    wave.cache.set(path, peaks);
-    if (wave.cache.size > WAVE_CACHE_MAX) {
-      wave.cache.delete(wave.cache.keys().next().value);
-    }
-    if (wave.loadingPath === path) {
-      wave.peaks = peaks;
-      drawWaveform();
-    }
-  } catch {
-    // undecodable format: the flat placeholder stays, seeking still works via click
+  drawWaveform(); // flat placeholder while loading
+  const peaks = (await window.api.getWaveform(path)) || (await decodeAndStorePeaks(path));
+  if (!peaks) return; // undecodable: placeholder stays, click-seek still works
+  rememberPeaks(path, peaks);
+  if (wave.loadingPath === path) {
+    wave.peaks = peaks;
+    drawWaveform();
   }
 }
 
@@ -628,13 +678,23 @@ function wireEvents() {
     if (e.key === ' ') {
       e.preventDefault();
       togglePlay();
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      if (!state.playingPath || !isFinite(audio.duration)) return;
+      e.preventDefault();
+      const delta = e.key === 'ArrowLeft' ? -5 : 5;
+      audio.currentTime = Math.min(Math.max(audio.currentTime + delta, 0), audio.duration);
     } else if (e.key === 'Escape') {
       closeEditModal();
     }
   });
 
-  window.api.onScanProgress(({ done, total }) => {
-    $('scan-status').textContent = `Scanning… ${done}/${total}`;
+  window.api.onScanProgress(({ phase, done, total }) => {
+    if (phase === 'waveforms') {
+      // Runs in the background after the scan; clear the status when done.
+      $('scan-status').textContent = done === total ? '' : `Waveforms… ${done}/${total}`;
+    } else {
+      $('scan-status').textContent = `Scanning… ${done}/${total}`;
+    }
   });
 }
 

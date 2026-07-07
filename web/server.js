@@ -86,6 +86,32 @@ app.get('/api/audio', (req, res) => {
   });
 });
 
+// Waveform peaks cache: clients compute peaks once (Web Audio) and store
+// them here; afterwards every client gets the waveform instantly.
+app.get('/api/waveform', async (req, res) => {
+  const filePath = req.query.path;
+  const peaks = typeof filePath === 'string' ? await library.getWaveform(filePath) : null;
+  if (!peaks) return res.status(404).json({ error: 'No cached waveform' });
+  res.json({ peaks });
+});
+
+app.put('/api/waveform', async (req, res) => {
+  const { path: filePath, peaks } = req.body;
+  if (typeof filePath !== 'string') return res.status(400).json({ ok: false, error: 'Expected { path, peaks }' });
+  res.json(await library.saveWaveform(filePath, peaks));
+});
+
+// Embedded cover art. Extraction parses the file, so covers are cached
+// in memory (library) and in the browser (Cache-Control).
+app.get('/api/cover', async (req, res) => {
+  const filePath = req.query.path;
+  const cover = typeof filePath === 'string' ? await library.readCover(filePath) : null;
+  if (!cover) return res.status(404).json({ error: 'No cover art' });
+  res.set('Content-Type', cover.format);
+  res.set('Cache-Control', 'public, max-age=3600');
+  res.send(cover.data);
+});
+
 /* ---------- Start ---------- */
 
 library.load().then(() => {
