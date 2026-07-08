@@ -8,29 +8,37 @@ const state = {
   view: [], // filtered + sorted tracks currently shown
   sort: { column: 'artist', dir: 1 },
   visibleColumns: null, // Set of column ids
+  columnOrder: null, // array of all column ids in display order
+  columnWidths: {}, // column id -> user-set width in px
   selectedPath: null,
   playingPath: null,
   editingPath: null,
   editRating: 0,
 };
 
+// width: default column width in px; title has none and flexes to fill.
 const COLUMNS = [
-  { id: 'cover', label: 'Cover', type: 'cover' },
+  { id: 'cover', label: 'Cover', type: 'cover', width: 48 },
   { id: 'title', label: 'Title', type: 'text', always: true },
-  { id: 'artist', label: 'Artist', type: 'text' },
-  { id: 'album', label: 'Album', type: 'text' },
-  { id: 'year', label: 'Release', type: 'number' },
-  { id: 'bpm', label: 'BPM', type: 'number' },
-  { id: 'key', label: 'Key', type: 'text' },
-  { id: 'rating', label: 'Rating', type: 'rating' },
-  { id: 'importedAt', label: 'Imported', type: 'date' },
-  { id: 'duration', label: 'Time', type: 'duration' },
+  { id: 'artist', label: 'Artist', type: 'text', width: 160 },
+  { id: 'album', label: 'Album', type: 'text', width: 160 },
+  { id: 'year', label: 'Release', type: 'number', width: 82 },
+  { id: 'bpm', label: 'BPM', type: 'number', width: 64 },
+  { id: 'key', label: 'Key', type: 'text', width: 64 },
+  { id: 'rating', label: 'Rating', type: 'rating', width: 110 },
+  { id: 'importedAt', label: 'Imported', type: 'date', width: 110 },
+  { id: 'filename', label: 'Filename', type: 'text', width: 200 },
+  { id: 'fileCreatedAt', label: 'Created', type: 'date', width: 110 },
+  { id: 'fileModifiedAt', label: 'Modified', type: 'date', width: 110 },
+  { id: 'duration', label: 'Time', type: 'duration', width: 64 },
 ];
 
 const DEFAULT_VISIBLE = ['cover', 'title', 'artist', 'album', 'year', 'bpm', 'key', 'rating', 'importedAt', 'duration'];
 
 // Versioned so saved column sets from before the cover column pick up the new default.
 const COLUMNS_STORAGE_KEY = 'visibleColumns.v2';
+const COLUMN_ORDER_KEY = 'columnOrder.v1';
+const COLUMN_WIDTHS_KEY = 'columnWidths.v1';
 
 const $ = (id) => document.getElementById(id);
 const audio = new Audio();
@@ -53,6 +61,28 @@ function saveVisibleColumns() {
   localStorage.setItem(COLUMNS_STORAGE_KEY, JSON.stringify([...state.visibleColumns]));
 }
 
+function loadColumnLayout() {
+  const known = COLUMNS.map((c) => c.id);
+  state.columnOrder = known;
+  try {
+    const saved = JSON.parse(localStorage.getItem(COLUMN_ORDER_KEY));
+    if (Array.isArray(saved)) {
+      // Keep saved order, drop unknown ids, append columns added since.
+      const order = saved.filter((id) => known.includes(id));
+      state.columnOrder = [...order, ...known.filter((id) => !order.includes(id))];
+    }
+  } catch {}
+  try {
+    const widths = JSON.parse(localStorage.getItem(COLUMN_WIDTHS_KEY));
+    if (widths && typeof widths === 'object') state.columnWidths = widths;
+  } catch {}
+}
+
+function saveColumnLayout() {
+  localStorage.setItem(COLUMN_ORDER_KEY, JSON.stringify(state.columnOrder));
+  localStorage.setItem(COLUMN_WIDTHS_KEY, JSON.stringify(state.columnWidths));
+}
+
 function buildColumnsMenu() {
   const menu = $('columns-menu');
   menu.innerHTML = '';
@@ -71,6 +101,23 @@ function buildColumnsMenu() {
     label.append(cb, document.createTextNode(col.label));
     menu.appendChild(label);
   }
+  const reset = document.createElement('button');
+  reset.id = 'btn-reset-columns';
+  reset.textContent = 'Reset to defaults';
+  reset.addEventListener('click', resetColumnLayout);
+  menu.appendChild(reset);
+}
+
+// Restores default column visibility, order and widths.
+function resetColumnLayout() {
+  localStorage.removeItem(COLUMNS_STORAGE_KEY);
+  localStorage.removeItem(COLUMN_ORDER_KEY);
+  localStorage.removeItem(COLUMN_WIDTHS_KEY);
+  state.visibleColumns = new Set(DEFAULT_VISIBLE);
+  state.columnOrder = COLUMNS.map((c) => c.id);
+  state.columnWidths = {};
+  buildColumnsMenu();
+  render();
 }
 
 /* ---------- Search / filter ---------- */
@@ -98,10 +145,13 @@ function makeNumberPredicate(value) {
 }
 
 const FILTER_FIELDS = {
-  title: 'text', artist: 'text', album: 'text', key: 'text',
+  title: 'text', artist: 'text', album: 'text', key: 'text', filename: 'text',
   bpm: 'number', rating: 'number', year: 'number', release: 'number',
-  imported: 'imported',
+  imported: 'date', created: 'date', modified: 'date',
 };
+
+// filter field -> track property for the ISO date-prefix filters
+const DATE_FILTER_PROPS = { imported: 'importedAt', created: 'fileCreatedAt', modified: 'fileModifiedAt' };
 
 function parseQuery(query) {
   const predicates = [];
@@ -124,9 +174,10 @@ function parseQuery(query) {
           continue;
         }
       }
-      if (kind === 'imported') {
-        // Matches the ISO date prefix: imported:2026 or imported:2026-07
-        predicates.push((t) => (t.importedAt || '').startsWith(value));
+      if (kind === 'date') {
+        // Matches the ISO date prefix: imported:2026 or modified:2026-07
+        const prop = DATE_FILTER_PROPS[field];
+        predicates.push((t) => (t[prop] || '').startsWith(value));
         continue;
       }
     }
@@ -188,32 +239,151 @@ function starsHtmlInto(el, rating, interactive) {
 /* ---------- Rendering ---------- */
 
 function visibleColumnDefs() {
-  return COLUMNS.filter((c) => c.always || state.visibleColumns.has(c.id));
+  const byId = new Map(COLUMNS.map((c) => [c.id, c]));
+  return state.columnOrder
+    .map((id) => byId.get(id))
+    .filter((c) => c.always || state.visibleColumns.has(c.id));
 }
+
+/* Column reordering: headers are draggable; drop before/after another header. */
+let dragColumnId = null;
+
+function moveColumn(sourceId, targetId, before) {
+  if (!sourceId || sourceId === targetId) return;
+  const order = state.columnOrder.filter((id) => id !== sourceId);
+  const at = order.indexOf(targetId);
+  if (at === -1) return;
+  order.splice(before ? at : at + 1, 0, sourceId);
+  state.columnOrder = order;
+  saveColumnLayout();
+  render();
+}
+
+function attachHeaderDrag(th, col) {
+  th.draggable = true;
+  th.addEventListener('dragstart', (e) => {
+    dragColumnId = col.id;
+    if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+  });
+  th.addEventListener('dragover', (e) => {
+    if (!dragColumnId || dragColumnId === col.id) return;
+    e.preventDefault();
+    const rect = th.getBoundingClientRect();
+    const before = e.clientX < rect.left + rect.width / 2;
+    th.classList.toggle('drop-before', before);
+    th.classList.toggle('drop-after', !before);
+  });
+  th.addEventListener('dragleave', () => th.classList.remove('drop-before', 'drop-after'));
+  th.addEventListener('drop', (e) => {
+    e.preventDefault();
+    const before = th.classList.contains('drop-before');
+    th.classList.remove('drop-before', 'drop-after');
+    moveColumn(dragColumnId, col.id, before);
+    dragColumnId = null;
+  });
+  th.addEventListener('dragend', () => {
+    dragColumnId = null;
+    for (const cell of $('header-row').children) cell.classList.remove('drop-before', 'drop-after');
+  });
+}
+
+/* Column resizing: a thin handle on the right edge of each header. */
+
+// Set while a resize drag ends so the click it produces doesn't sort.
+let suppressSortClick = false;
+
+// Keeps the table wide enough for the current column widths; while a column
+// is dragged wider than the viewport this lets the edge follow the pointer
+// (the container scrolls) instead of squeezing the other columns.
+function applyTableMinWidth() {
+  const minWidth = visibleColumnDefs().reduce(
+    (sum, col) => sum + (state.columnWidths[col.id] || col.width || TITLE_MIN_WIDTH),
+    0
+  );
+  $('tracks').style.minWidth = `${minWidth}px`;
+}
+
+function makeResizeHandle(th, col) {
+  const handle = document.createElement('span');
+  handle.className = 'col-resize';
+  handle.addEventListener('click', (e) => e.stopPropagation());
+  handle.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    try {
+      handle.setPointerCapture(e.pointerId); // keep receiving moves outside the window
+    } catch {}
+    const startX = e.clientX;
+    const startWidth = th.getBoundingClientRect().width;
+    th.draggable = false; // don't start a reorder-drag from the handle
+    document.body.classList.add('col-resizing'); // col-resize cursor everywhere
+    let frame = null;
+    let lastX = startX;
+    const apply = () => {
+      frame = null;
+      const width = Math.max(40, Math.round(startWidth + lastX - startX));
+      state.columnWidths[col.id] = width;
+      th.style.width = `${width}px`;
+      applyTableMinWidth();
+    };
+    const onMove = (ev) => {
+      lastX = ev.clientX;
+      // Coalesce moves to one layout per frame; reflowing the whole
+      // fixed-layout table on every pointermove is what felt sluggish.
+      if (!frame) frame = requestAnimationFrame(apply);
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      if (frame) cancelAnimationFrame(frame);
+      apply();
+      th.draggable = true;
+      document.body.classList.remove('col-resizing');
+      saveColumnLayout();
+      // The pointerup also dispatches a click on the header; swallow it.
+      suppressSortClick = true;
+      setTimeout(() => {
+        suppressSortClick = false;
+      }, 0);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  });
+  return handle;
+}
+
+// Room the flexible title column needs before the table scrolls horizontally.
+// Chosen so the default columns fit a 1280px window without scrolling.
+const TITLE_MIN_WIDTH = 140;
 
 function renderHeader() {
   const row = $('header-row');
   row.innerHTML = '';
+  applyTableMinWidth();
   for (const col of visibleColumnDefs()) {
     const th = document.createElement('th');
     th.classList.add(`col-${col.id}`);
-    if (col.type === 'cover') {
-      // Artwork column: no label, not sortable.
-      row.appendChild(th);
-      continue;
+    const width = state.columnWidths[col.id] || col.width;
+    if (width) th.style.width = `${width}px`;
+    th.title = col.type === 'cover' ? 'Drag to reorder' : `Sort by ${col.label} · drag to reorder`;
+    if (col.type !== 'cover') {
+      // The cover column has no label and isn't sortable.
+      if (['number', 'duration'].includes(col.type)) th.classList.add('num');
+      let label = col.label;
+      if (state.sort.column === col.id) {
+        th.classList.add('sorted');
+        label += state.sort.dir === 1 ? ' ▲' : ' ▼';
+      }
+      th.textContent = label;
+      th.addEventListener('click', () => {
+        if (suppressSortClick) return; // click was the tail end of a resize
+        if (state.sort.column === col.id) state.sort.dir *= -1;
+        else state.sort = { column: col.id, dir: 1 };
+        render();
+      });
     }
-    if (['number', 'duration'].includes(col.type)) th.classList.add('num');
-    let label = col.label;
-    if (state.sort.column === col.id) {
-      th.classList.add('sorted');
-      label += state.sort.dir === 1 ? ' ▲' : ' ▼';
-    }
-    th.textContent = label;
-    th.addEventListener('click', () => {
-      if (state.sort.column === col.id) state.sort.dir *= -1;
-      else state.sort = { column: col.id, dir: 1 };
-      render();
-    });
+    attachHeaderDrag(th, col);
+    th.appendChild(makeResizeHandle(th, col));
     row.appendChild(th);
   }
 }
@@ -702,6 +872,7 @@ function wireEvents() {
 
 async function init() {
   loadVisibleColumns();
+  loadColumnLayout();
   buildColumnsMenu();
   wireEvents();
   drawWaveform();

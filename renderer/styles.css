@@ -52,7 +52,7 @@ body {
   white-space: nowrap;
 }
 
-#logo-mark { color: var(--accent); font-size: 21px; }
+#logo-mark { width: 22px; height: 22px; display: block; }
 
 #search {
   flex: 1;
@@ -109,6 +109,23 @@ body {
 #columns-menu label:hover { background: var(--bg-hover); }
 
 #columns-menu input { accent-color: var(--accent); }
+
+#btn-reset-columns {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 6px 8px;
+  border: none;
+  border-top: 1px solid var(--border);
+  background: none;
+  border-radius: 0 0 3px 3px;
+  font-size: 13px;
+  color: var(--text-dim);
+  text-align: left;
+  cursor: pointer;
+}
+
+#btn-reset-columns:hover { background: var(--bg-hover); color: var(--accent); }
 
 /* ---------- Content: sidebar + main ---------- */
 
@@ -197,11 +214,12 @@ body {
 
 #table-container {
   flex: 1;
-  overflow-y: auto;
+  overflow: auto;
   padding: 0 24px 24px;
 }
 
-#tracks { width: 100%; border-collapse: collapse; }
+/* Fixed layout so header widths (user-resizable) drive the columns. */
+#tracks { width: 100%; border-collapse: collapse; table-layout: fixed; }
 
 #tracks thead th {
   position: sticky;
@@ -217,11 +235,61 @@ body {
   border-bottom: 1px solid var(--border);
   cursor: pointer;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   z-index: 10;
 }
 
 #tracks thead th:hover { color: var(--text); }
 #tracks thead th.sorted { color: var(--accent); }
+
+/* Drag grip: hints on hover that headers can be reordered */
+#tracks thead th::before {
+  content: '\22EE\22EE';
+  position: absolute;
+  left: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 8px;
+  letter-spacing: -1px;
+  color: #b0b0b0;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+#tracks thead th:hover::before { opacity: 1; }
+
+/* Drop target indicators while reordering columns */
+#tracks thead th.drop-before { box-shadow: inset 3px 0 0 var(--accent); }
+#tracks thead th.drop-after { box-shadow: inset -3px 0 0 var(--accent); }
+
+.col-resize {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 8px;
+  height: 100%;
+  cursor: col-resize;
+}
+
+.col-resize::after {
+  content: '';
+  position: absolute;
+  top: 25%;
+  bottom: 25%;
+  right: 3px;
+  width: 2px;
+  background: transparent;
+}
+
+.col-resize:hover::after { background: var(--accent); }
+
+/* While dragging a column edge: consistent cursor, no text selection */
+body.col-resizing,
+body.col-resizing * {
+  cursor: col-resize !important;
+  user-select: none;
+}
 
 #tracks tbody td {
   padding: 8px 12px;
@@ -230,12 +298,11 @@ body {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 280px;
 }
 
 #tracks tbody td.col-title { color: var(--text); font-weight: 500; }
 
-#tracks .col-cover { width: 40px; padding: 4px 4px 4px 12px; }
+#tracks td.col-cover { padding: 4px 4px 4px 12px; }
 
 .cover-box {
   display: block;

@@ -1,0 +1,4 @@
+#!/bin/sh
+# Launches OpenTunes from a GNOME .desktop entry. Uses the nix-provided
+# Electron because the npm-installed binary does not run on NixOS.
+exec /run/current-system/sw/bin/nix shell nixpkgs#electron --command electron /home/ingo/src/opentunes-ai

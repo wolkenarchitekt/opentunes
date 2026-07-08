@@ -62,6 +62,7 @@ function createWindow() {
     minHeight: 520,
     backgroundColor: '#ffffff',
     title: 'OpenTunes',
+    icon: path.join(__dirname, 'renderer', 'assets', 'icon.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -71,6 +72,10 @@ function createWindow() {
   win.setMenuBarVisibility(false);
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 }
+
+// Lets GNOME match our windows to the installed launcher entry
+// (icon + grouping in dock/alt-tab).
+if (process.platform === 'linux') app.setDesktopName('opentunes.desktop');
 
 app.whenReady().then(async () => {
   library = new Library(app.getPath('userData'));
