@@ -27,6 +27,10 @@ const COLUMNS = [
   { id: 'key', label: 'Key', type: 'text', width: 64 },
   { id: 'rating', label: 'Rating', type: 'rating', width: 110 },
   { id: 'importedAt', label: 'Imported', type: 'date', width: 110 },
+  { id: 'importDate', label: 'Import Date', type: 'date', width: 110 },
+  { id: 'comment', label: 'Comments', type: 'text', width: 200 },
+  { id: 'label', label: 'Label', type: 'text', width: 140 },
+  { id: 'url', label: 'URL', type: 'url', width: 200 },
   { id: 'filename', label: 'Filename', type: 'text', width: 200 },
   { id: 'fileCreatedAt', label: 'Created', type: 'date', width: 110 },
   { id: 'fileModifiedAt', label: 'Modified', type: 'date', width: 110 },
@@ -146,12 +150,13 @@ function makeNumberPredicate(value) {
 
 const FILTER_FIELDS = {
   title: 'text', artist: 'text', album: 'text', key: 'text', filename: 'text',
+  comment: 'text', label: 'text', url: 'text',
   bpm: 'number', rating: 'number', year: 'number', release: 'number',
-  imported: 'date', created: 'date', modified: 'date',
+  imported: 'date', created: 'date', modified: 'date', importdate: 'date',
 };
 
 // filter field -> track property for the ISO date-prefix filters
-const DATE_FILTER_PROPS = { imported: 'importedAt', created: 'fileCreatedAt', modified: 'fileModifiedAt' };
+const DATE_FILTER_PROPS = { imported: 'importedAt', created: 'fileCreatedAt', modified: 'fileModifiedAt', importdate: 'importDate' };
 
 function parseQuery(query) {
   const predicates = [];
@@ -185,7 +190,7 @@ function parseQuery(query) {
   }
   if (freeWords.length) {
     predicates.push((t) => {
-      const haystack = `${t.title} ${t.artist} ${t.album} ${t.key}`.toLowerCase();
+      const haystack = `${t.title} ${t.artist} ${t.album} ${t.key} ${t.comment || ''} ${t.label || ''}`.toLowerCase();
       return freeWords.every((w) => haystack.includes(w));
     });
   }
@@ -422,6 +427,21 @@ function renderRows() {
           span.className = 'stars';
           starsHtmlInto(span, track.rating, true);
           td.appendChild(span);
+          break;
+        }
+        case 'url': {
+          if (track.url) {
+            const a = document.createElement('a');
+            a.href = track.url;
+            a.textContent = track.url.replace(/^https?:\/\//i, '');
+            a.title = track.url;
+            a.target = '_blank';
+            a.rel = 'noopener';
+            // Following the link should not also select or play the row.
+            a.addEventListener('click', (e) => e.stopPropagation());
+            a.addEventListener('dblclick', (e) => e.stopPropagation());
+            td.appendChild(a);
+          }
           break;
         }
         case 'duration':
@@ -681,6 +701,10 @@ function openEditModal(path) {
   form.year.value = track.year ?? '';
   form.bpm.value = track.bpm ?? '';
   form.key.value = track.key || '';
+  form.label.value = track.label || '';
+  form.url.value = track.url || '';
+  form.importDate.value = track.importDate || '';
+  form.comment.value = track.comment || '';
   starsHtmlInto($('edit-rating'), state.editRating, true);
   const fileEl = $('edit-file');
   fileEl.textContent = path;
@@ -698,6 +722,12 @@ function closeEditModal() {
 async function submitEdit(event) {
   event.preventDefault();
   const form = $('edit-form');
+  const importDate = form.importDate.value.trim();
+  // ISO 8601, from bare year down to a full timestamp.
+  if (importDate && !/^\d{4}(-\d{2}(-\d{2})?)?([T ]\d{2}:\d{2}(:\d{2})?(\.\d+)?(Z|[+-]\d{2}:?\d{2})?)?$/.test(importDate)) {
+    showEditWarning('Library Import Date must be an ISO 8601 date, e.g. 2026-07-08');
+    return;
+  }
   const tags = {
     title: form.title.value.trim(),
     artist: form.artist.value.trim(),
@@ -705,6 +735,10 @@ async function submitEdit(event) {
     year: form.year.value ? parseInt(form.year.value, 10) : null,
     bpm: form.bpm.value ? parseInt(form.bpm.value, 10) : null,
     key: form.key.value.trim(),
+    label: form.label.value.trim(),
+    url: form.url.value.trim(),
+    importDate,
+    comment: form.comment.value.trim(),
     rating: state.editRating || null,
   };
   const result = await window.api.saveTags(state.editingPath, tags);

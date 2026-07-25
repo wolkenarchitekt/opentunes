@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, protocol } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, protocol, shell } = require('electron');
 const path = require('path');
 const fsp = require('fs/promises');
 const { Library } = require('./lib/library');
@@ -70,6 +70,11 @@ function createWindow() {
     },
   });
   win.setMenuBarVisibility(false);
+  // Track URLs open in the system browser, never as new Electron windows.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/i.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 }
 

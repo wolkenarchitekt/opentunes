@@ -339,6 +339,9 @@ body.col-resizing * {
 #tracks tbody tr.selected { background: var(--bg-active); }
 #tracks tbody tr.playing td.col-title { color: var(--accent); }
 
+#tracks td.col-url a { color: var(--accent); text-decoration: none; }
+#tracks td.col-url a:hover { text-decoration: underline; }
+
 .num { text-align: right; }
 
 .stars { color: #cccccc; letter-spacing: 2px; cursor: pointer; font-size: 13px; }
@@ -541,7 +544,8 @@ input[type="range"]:hover::-webkit-slider-thumb { background: var(--accent); }
   flex: 1;
 }
 
-#edit-form input {
+#edit-form input,
+#edit-form textarea {
   padding: 8px 10px;
   border: 1px solid #cccccc;
   border-radius: 4px;
@@ -549,9 +553,12 @@ input[type="range"]:hover::-webkit-slider-thumb { background: var(--accent); }
   color: var(--text);
   font-size: 13px;
   outline: none;
+  font-family: inherit;
+  resize: vertical;
 }
 
-#edit-form input:focus { border-color: var(--accent); }
+#edit-form input:focus,
+#edit-form textarea:focus { border-color: var(--accent); }
 
 .form-row { display: flex; gap: 10px; }
 

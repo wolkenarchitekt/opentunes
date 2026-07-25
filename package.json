@@ -6,7 +6,7 @@
   "main": "main.js",
   "license": "MIT",
   "scripts": {
-    "start": "electron .",
+    "start": "electron . --no-sandbox",
     "start:nix": "nix shell nixpkgs#electron --command electron .",
     "web": "node web/server.js"
   },
