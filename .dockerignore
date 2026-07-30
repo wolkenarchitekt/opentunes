@@ -1,0 +1,9 @@
+node_modules/
+*.log
+.git/
+.claude/
+bin/
+main.js
+preload.js
+Dockerfile
+.dockerignore
