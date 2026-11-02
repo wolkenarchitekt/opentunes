@@ -14,6 +14,10 @@ const state = {
   playingPath: null,
   editingPath: null,
   editRating: 0,
+  shuffle: false,
+  shuffleHistory: [], // paths played before the current one, for "previous"
+  shufflePlayed: new Set(), // paths played since the shuffle round started
+  shuffleNext: null, // pre-picked upcoming path so it can be prefetched
 };
 
 // width: default column width in px; title has none and flexes to fill.
@@ -43,6 +47,7 @@ const DEFAULT_VISIBLE = ['cover', 'title', 'artist', 'album', 'year', 'bpm', 'ke
 const COLUMNS_STORAGE_KEY = 'visibleColumns.v2';
 const COLUMN_ORDER_KEY = 'columnOrder.v1';
 const COLUMN_WIDTHS_KEY = 'columnWidths.v1';
+const SHUFFLE_KEY = 'shuffle.v1';
 
 const $ = (id) => document.getElementById(id);
 const audio = new Audio();
@@ -516,9 +521,14 @@ function setNowPlayingCover(path) {
   box.appendChild(img);
 }
 
-function playTrack(path) {
+function playTrack(path, { fromHistory = false } = {}) {
   const track = trackByPath(path);
   if (!track) return;
+  if (state.shuffle && !fromHistory && state.playingPath && state.playingPath !== path) {
+    state.shuffleHistory.push(state.playingPath);
+  }
+  state.shufflePlayed.add(path);
+  state.shuffleNext = null;
   state.playingPath = path;
   state.selectedPath = path;
   audio.src = window.api.audioUrl(path);
@@ -659,15 +669,58 @@ let prefetchedPath = null;
 function prefetchNextTrack() {
   const url = window.api.audioUrl(state.playingPath);
   if (!url.startsWith('/')) return;
-  const index = state.view.findIndex((t) => t.path === state.playingPath);
-  const next = index === -1 ? null : state.view[index + 1];
+  const next = upcomingTrack();
   if (!next || next.path === prefetchedPath) return;
   prefetchedPath = next.path;
   fetch(window.api.audioUrl(next.path)).then((r) => r.arrayBuffer()).catch(() => {});
 }
 
+// The track "next" would play: a random not-yet-played one from the current
+// view in shuffle mode (starting a new round once all were played), else the
+// following row. The shuffle pick is cached so prefetch and play agree.
+function upcomingTrack() {
+  if (!state.shuffle) {
+    const index = state.view.findIndex((t) => t.path === state.playingPath);
+    return index === -1 ? null : state.view[index + 1] || null;
+  }
+  const cached = state.shuffleNext && state.view.find((t) => t.path === state.shuffleNext);
+  if (cached) return cached;
+  let candidates = state.view.filter((t) => t.path !== state.playingPath && !state.shufflePlayed.has(t.path));
+  if (!candidates.length) {
+    state.shufflePlayed = new Set(state.playingPath ? [state.playingPath] : []);
+    candidates = state.view.filter((t) => t.path !== state.playingPath);
+  }
+  if (!candidates.length) return null;
+  const pick = candidates[Math.floor(Math.random() * candidates.length)];
+  state.shuffleNext = pick.path;
+  return pick;
+}
+
+function setShuffle(on) {
+  state.shuffle = on;
+  state.shuffleHistory = [];
+  state.shufflePlayed = new Set(state.playingPath ? [state.playingPath] : []);
+  state.shuffleNext = null;
+  localStorage.setItem(SHUFFLE_KEY, on ? '1' : '0');
+  $('btn-shuffle').classList.toggle('active', on);
+  if (state.playingPath) prefetchNextTrack();
+}
+
 function stepTrack(offset) {
   if (!state.playingPath || !state.view.length) return;
+  if (state.shuffle) {
+    if (offset > 0) {
+      const next = upcomingTrack();
+      if (next) playTrack(next.path);
+    } else {
+      // Skip history entries that are no longer in the library.
+      while (state.shuffleHistory.length) {
+        const prev = state.shuffleHistory.pop();
+        if (trackByPath(prev)) return playTrack(prev, { fromHistory: true });
+      }
+    }
+    return;
+  }
   const index = state.view.findIndex((t) => t.path === state.playingPath);
   const next = index === -1 ? 0 : index + offset;
   if (next < 0 || next >= state.view.length) return;
@@ -838,6 +891,8 @@ function wireEvents() {
   $('btn-play').addEventListener('click', togglePlay);
   $('btn-prev').addEventListener('click', () => stepTrack(-1));
   $('btn-next').addEventListener('click', () => stepTrack(1));
+  $('btn-shuffle').addEventListener('click', () => setShuffle(!state.shuffle));
+  setShuffle(localStorage.getItem(SHUFFLE_KEY) === '1');
   audio.addEventListener('play', updatePlayButton);
   audio.addEventListener('pause', updatePlayButton);
   audio.addEventListener('ended', () => stepTrack(1));
@@ -887,6 +942,8 @@ function wireEvents() {
       e.preventDefault();
       const delta = e.key === 'ArrowLeft' ? -5 : 5;
       audio.currentTime = Math.min(Math.max(audio.currentTime + delta, 0), audio.duration);
+    } else if (e.key === 's' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      setShuffle(!state.shuffle);
     } else if (e.key === 'Escape') {
       closeEditModal();
     }

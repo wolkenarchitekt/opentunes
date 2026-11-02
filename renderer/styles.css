@@ -397,6 +397,10 @@ body.col-resizing * {
 
 #transport button:hover { color: var(--text); }
 
+#btn-shuffle { display: flex; align-items: center; padding: 4px; }
+#btn-shuffle.active,
+#btn-shuffle.active:hover { color: var(--accent); }
+
 #btn-play {
   width: 36px;
   height: 36px;
