@@ -550,6 +550,36 @@ function updateRowHighlights() {
   }
 }
 
+/* ---------- Keyboard selection ---------- */
+
+// Scrolls just enough to show the row, keeping it out from under the
+// sticky header.
+function scrollRowIntoView(row) {
+  const container = $('table-container');
+  const top = container.getBoundingClientRect().top + $('header-row').getBoundingClientRect().height;
+  const bottom = container.getBoundingClientRect().top + container.clientHeight;
+  const r = row.getBoundingClientRect();
+  if (r.top < top) container.scrollTop -= top - r.top;
+  else if (r.bottom > bottom) container.scrollTop += r.bottom - bottom;
+}
+
+// Selects the track at a position in the current (filtered, sorted) list.
+function selectIndex(index) {
+  if (!state.view.length) return;
+  const i = Math.min(Math.max(index, 0), state.view.length - 1);
+  state.selectedPath = state.view[i].path;
+  updateRowHighlights();
+  const row = $('track-rows').children[i];
+  if (row) scrollRowIntoView(row);
+}
+
+// Up/Down: previous/next track; starts at the first one when nothing in the
+// list is selected (e.g. the selection was filtered out by the search).
+function moveSelection(offset) {
+  const index = state.view.findIndex((t) => t.path === state.selectedPath);
+  selectIndex(index === -1 ? 0 : index + offset);
+}
+
 /* ---------- Playback ---------- */
 
 function trackByPath(path) {
@@ -1168,9 +1198,28 @@ function wireEvents() {
       if (e.key === 'Escape' && !$('modal-backdrop').classList.contains('hidden')) closeEditModal();
       return;
     }
+    const plain = !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
     if (e.key === ' ') {
       e.preventDefault();
       togglePlay();
+    } else if (['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key) && plain) {
+      // We scroll the list ourselves; the browser's own (smooth) key
+      // scrolling would fight that. While the edit dialog is open these keys
+      // do nothing, rather than scrolling the list behind it.
+      e.preventDefault();
+      if (!$('modal-backdrop').classList.contains('hidden')) return;
+      if (e.key === 'Home') selectIndex(0);
+      else if (e.key === 'End') selectIndex(state.view.length - 1);
+      else moveSelection(e.key === 'ArrowUp' ? -1 : 1);
+    } else if (e.key === 'Enter' && plain) {
+      // Plays the selected track, like a double-click. In the edit dialog
+      // Enter keeps working on its buttons.
+      if (!$('modal-backdrop').classList.contains('hidden')) return;
+      // Like Space, this wins over a focused button, so Enter after clicking
+      // e.g. Shuffle plays the selection instead of clicking Shuffle again.
+      e.preventDefault();
+      // Only a track that's visible in the (filtered) list.
+      if (state.view.some((t) => t.path === state.selectedPath)) playTrack(state.selectedPath);
     } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       if (!state.playingPath || !isFinite(audio.duration)) return;
       e.preventDefault();
