@@ -775,6 +775,124 @@ function updatePlayButton() {
   $('btn-play').innerHTML = audio.paused ? '&#9654;' : '&#10074;&#10074;';
 }
 
+/* ---------- Volume (SoundCloud-style) ---------- */
+
+// Click the speaker to mute/unmute; hover it for a vertical slider.
+// Keys as on SoundCloud: M mutes, Shift+Up/Down step the volume.
+const VOLUME_KEY = 'volume.v1';
+const VOLUME_STEP = 0.1;
+const volume = { level: 0.8, muted: false };
+let volumeDragging = false;
+let volumeCloseTimer = null;
+
+function loadVolume() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(VOLUME_KEY));
+    if (saved && typeof saved.level === 'number') {
+      volume.level = Math.min(1, Math.max(0, saved.level));
+      volume.muted = !!saved.muted;
+    }
+  } catch {}
+  setVolume(volume.level, { muted: volume.muted, save: false });
+}
+
+// Changing the level also unmutes, as on SoundCloud. save=false while
+// dragging; the final value is saved on release.
+function setVolume(level, { muted = false, save = true } = {}) {
+  volume.level = Math.round(Math.min(1, Math.max(0, level)) * 100) / 100;
+  volume.muted = muted;
+  audio.volume = volume.level;
+  audio.muted = muted;
+  renderVolume();
+  if (save) localStorage.setItem(VOLUME_KEY, JSON.stringify(volume));
+}
+
+function toggleMute() {
+  if (volume.muted || volume.level === 0) {
+    setVolume(volume.level || 0.5); // dragged down to 0: come back audible
+  } else {
+    setVolume(volume.level, { muted: true });
+  }
+}
+
+function renderVolume() {
+  const effective = volume.muted ? 0 : volume.level;
+  const pct = `${Math.round(effective * 100)}%`;
+  $('volume-fill').style.height = pct;
+  $('volume-handle').style.bottom = pct;
+  $('volume-slider').setAttribute('aria-valuenow', Math.round(effective * 100));
+  const btn = $('btn-volume');
+  btn.dataset.level = effective === 0 ? 'muted' : effective < 0.5 ? 'low' : 'high';
+  btn.title = effective === 0 ? 'Unmute (M)' : 'Mute (M)';
+}
+
+function openVolumePopup() {
+  clearTimeout(volumeCloseTimer);
+  $('volume-wrap').classList.add('open');
+}
+
+// Closes after a short delay unless the pointer came back, a drag is in
+// progress, or the slider has keyboard focus.
+function closeVolumePopupSoon(delay = 250) {
+  clearTimeout(volumeCloseTimer);
+  volumeCloseTimer = setTimeout(() => {
+    const wrap = $('volume-wrap');
+    if (volumeDragging || wrap.matches(':hover') || $('volume-slider').matches(':focus-visible')) return;
+    wrap.classList.remove('open');
+  }, delay);
+}
+
+// Briefly shows the slider as feedback for keyboard volume changes.
+function flashVolumePopup() {
+  openVolumePopup();
+  closeVolumePopupSoon(1000);
+}
+
+function wireVolume() {
+  const wrap = $('volume-wrap');
+  const slider = $('volume-slider');
+  const track = $('volume-track');
+  const levelAt = (clientY) => {
+    const rect = track.getBoundingClientRect();
+    return (rect.bottom - clientY) / rect.height;
+  };
+
+  wrap.addEventListener('mouseenter', openVolumePopup);
+  wrap.addEventListener('mouseleave', () => closeVolumePopupSoon());
+  $('btn-volume').addEventListener('click', toggleMute);
+
+  slider.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    volumeDragging = true;
+    try {
+      slider.setPointerCapture(e.pointerId); // keep dragging outside the box
+    } catch {}
+    setVolume(levelAt(e.clientY), { save: false });
+  });
+  slider.addEventListener('pointermove', (e) => {
+    if (volumeDragging) setVolume(levelAt(e.clientY), { save: false });
+  });
+  const endDrag = () => {
+    if (!volumeDragging) return;
+    volumeDragging = false;
+    setVolume(volume.level); // persist the final level
+    closeVolumePopupSoon();
+  };
+  slider.addEventListener('pointerup', endDrag);
+  slider.addEventListener('pointercancel', endDrag);
+
+  slider.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    e.preventDefault();
+    e.stopPropagation(); // the global Shift+Up/Down handler would step twice
+    setVolume(volume.level + (e.key === 'ArrowUp' ? VOLUME_STEP : -VOLUME_STEP));
+  });
+  slider.addEventListener('focus', openVolumePopup);
+  slider.addEventListener('blur', () => closeVolumePopupSoon());
+
+  loadVolume();
+}
+
 /* ---------- Edit modal ---------- */
 
 function openEditModal(path) {
@@ -952,10 +1070,7 @@ function wireEvents() {
     drawWaveform();
   });
   window.addEventListener('resize', drawWaveform);
-  $('volume').addEventListener('input', () => {
-    audio.volume = $('volume').value / 100;
-  });
-  audio.volume = 0.8;
+  wireVolume();
 
   // Edit modal
   $('edit-form').addEventListener('submit', submitEdit);
@@ -972,7 +1087,8 @@ function wireEvents() {
   });
 
   document.addEventListener('keydown', (e) => {
-    if (e.target.tagName === 'INPUT') {
+    // Typing in a text field (incl. the Comments textarea) must not trigger shortcuts.
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') {
       if (e.key === 'Escape' && !$('modal-backdrop').classList.contains('hidden')) closeEditModal();
       return;
     }
@@ -984,6 +1100,13 @@ function wireEvents() {
       e.preventDefault();
       const delta = e.key === 'ArrowLeft' ? -5 : 5;
       audio.currentTime = Math.min(Math.max(audio.currentTime + delta, 0), audio.duration);
+    } else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && e.shiftKey) {
+      e.preventDefault();
+      setVolume(volume.level + (e.key === 'ArrowUp' ? VOLUME_STEP : -VOLUME_STEP));
+      flashVolumePopup();
+    } else if (e.key === 'm' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      toggleMute();
+      flashVolumePopup();
     } else if (e.key === 's' && !e.ctrlKey && !e.metaKey && !e.altKey) {
       setShuffle(!state.shuffle);
     } else if (e.key === 'Escape') {

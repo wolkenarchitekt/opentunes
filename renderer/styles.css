@@ -26,7 +26,6 @@
   --search-text: #333333;
   --star-off: #cccccc;
   --range-track: #cccccc;
-  --range-thumb: #666666;
   --scrollbar: #cccccc;
   --scrollbar-hover: #999999;
   --warning-bg: #fff4e0;
@@ -62,7 +61,6 @@
   --search-text: #e6e6e6;
   --star-off: #444444;
   --range-track: #444444;
-  --range-thumb: #aaaaaa;
   --scrollbar: #3a3a3a;
   --scrollbar-hover: #555555;
   --warning-bg: #33260f;
@@ -555,35 +553,89 @@ body.col-resizing * {
   text-overflow: ellipsis;
 }
 
+/* Volume (SoundCloud-style): a speaker button between the waveform and the
+   track info; hovering it pops a vertical slider up above the player bar. */
 #volume-wrap {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 140px;
+  position: relative;
   flex-shrink: 0;
 }
 
-#vol-icon { font-size: 13px; }
-
-input[type="range"] {
-  -webkit-appearance: none;
-  flex: 1;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--range-track);
-  outline: none;
+#btn-volume {
+  display: flex;
+  align-items: center;
+  padding: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-mid);
   cursor: pointer;
 }
 
-input[type="range"]::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: var(--range-thumb);
+#btn-volume:hover { color: var(--text); }
+
+/* Icon follows the level: muted (×), low (one wave), high (two waves). */
+#btn-volume[data-level="muted"] .vol-wave1,
+#btn-volume[data-level="muted"] .vol-wave2,
+#btn-volume[data-level="low"] .vol-wave2,
+#btn-volume:not([data-level="muted"]) .vol-x { display: none; }
+
+/* The transparent bottom padding bridges the gap to the button, so moving
+   the pointer up into the slider doesn't close it. */
+#volume-popup {
+  position: absolute;
+  left: 50%;
+  bottom: 100%;
+  transform: translateX(-50%);
+  padding-bottom: 6px;
+  z-index: 50;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.12s, visibility 0.12s;
 }
 
-input[type="range"]:hover::-webkit-slider-thumb { background: var(--accent); }
+#volume-wrap.open #volume-popup { opacity: 1; visibility: visible; }
+
+#volume-slider {
+  display: flex;
+  justify-content: center;
+  width: 30px;
+  height: 124px;
+  padding: 12px 0;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
+  cursor: pointer;
+  outline: none;
+}
+
+#volume-slider:focus-visible { border-color: var(--accent); }
+
+#volume-track {
+  position: relative;
+  width: 2px;
+  height: 100%;
+  border-radius: 1px;
+  background: var(--range-track);
+}
+
+#volume-fill {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  border-radius: 1px;
+  background: var(--accent);
+}
+
+#volume-handle {
+  position: absolute;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  margin: 0 0 -4px -4px;
+  border-radius: 50%;
+  background: var(--accent);
+}
 
 /* ---------- Edit modal ---------- */
 
