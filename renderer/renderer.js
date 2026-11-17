@@ -860,6 +860,18 @@ function togglePlay() {
   else audio.pause();
 }
 
+/* ---------- Media keys ---------- */
+
+// Keyboard media keys arrive through the Media Session API (on Linux via
+// MPRIS, the same path as the desktop's media controls), also while the
+// window is unfocused. Previous/Next act like the player-bar buttons;
+// Play/Pause needs no handler, the browser applies it to the <audio> element.
+function wireMediaKeys() {
+  if (!('mediaSession' in navigator)) return;
+  navigator.mediaSession.setActionHandler('previoustrack', () => stepTrack(-1));
+  navigator.mediaSession.setActionHandler('nexttrack', () => stepTrack(1));
+}
+
 // Both icons are in the markup; the class picks which one shows.
 function updatePlayButton() {
   const btn = $('btn-play');
@@ -1180,6 +1192,7 @@ function wireEvents() {
   });
   window.addEventListener('resize', drawWaveform);
   wireVolume();
+  wireMediaKeys();
 
   // Edit modal
   $('edit-form').addEventListener('submit', submitEdit);
