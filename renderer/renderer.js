@@ -21,24 +21,25 @@ const state = {
 };
 
 // width: default column width in px; title has none and flexes to fill.
+// Each default fits its header label plus the sort arrow.
 const COLUMNS = [
   { id: 'cover', label: 'Cover', type: 'cover', width: 48 },
   { id: 'title', label: 'Title', type: 'text', always: true },
-  { id: 'artist', label: 'Artist', type: 'text', width: 160 },
-  { id: 'album', label: 'Album', type: 'text', width: 160 },
-  { id: 'year', label: 'Release', type: 'number', width: 82 },
+  { id: 'artist', label: 'Artist', type: 'text', width: 150 },
+  { id: 'album', label: 'Album', type: 'text', width: 150 },
+  { id: 'year', label: 'Release', type: 'number', width: 94 },
   { id: 'bpm', label: 'BPM', type: 'number', width: 64 },
   { id: 'key', label: 'Key', type: 'text', width: 64 },
   { id: 'rating', label: 'Rating', type: 'rating', width: 110 },
   { id: 'importedAt', label: 'Imported', type: 'date', width: 110 },
-  { id: 'importDate', label: 'Import Date', type: 'date', width: 110 },
+  { id: 'importDate', label: 'Import Date', type: 'date', width: 120 },
   { id: 'comment', label: 'Comments', type: 'text', width: 200 },
   { id: 'label', label: 'Label', type: 'text', width: 140 },
   { id: 'url', label: 'URL', type: 'url', width: 200 },
   { id: 'filename', label: 'Filename', type: 'text', width: 200 },
   { id: 'fileCreatedAt', label: 'Created', type: 'date', width: 110 },
   { id: 'fileModifiedAt', label: 'Modified', type: 'date', width: 110 },
-  { id: 'duration', label: 'Time', type: 'duration', width: 64 },
+  { id: 'duration', label: 'Time', type: 'duration', width: 66 },
 ];
 
 const DEFAULT_VISIBLE = ['cover', 'title', 'artist', 'album', 'year', 'bpm', 'key', 'rating', 'importedAt', 'duration'];
