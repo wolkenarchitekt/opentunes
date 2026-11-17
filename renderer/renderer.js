@@ -860,8 +860,11 @@ function togglePlay() {
   else audio.pause();
 }
 
+// Both icons are in the markup; the class picks which one shows.
 function updatePlayButton() {
-  $('btn-play').innerHTML = audio.paused ? '&#9654;' : '&#10074;&#10074;';
+  const btn = $('btn-play');
+  btn.classList.toggle('playing', !audio.paused);
+  btn.title = audio.paused ? 'Play' : 'Pause';
 }
 
 /* ---------- Volume (SoundCloud-style) ---------- */

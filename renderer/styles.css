@@ -25,6 +25,10 @@
   --search-bg-focus: #ffffff;
   --search-text: #333333;
   --star-off: #cccccc;
+  --control: #333333;
+  --control-hover-bg: rgba(0, 0, 0, 0.06);
+  --control-play-bg: #333333;
+  --control-play-icon: #ffffff;
   --range-track: #cccccc;
   --scrollbar: #cccccc;
   --scrollbar-hover: #999999;
@@ -60,6 +64,10 @@
   --search-bg-focus: #4a4a4a;
   --search-text: #e6e6e6;
   --star-off: #444444;
+  --control: #ffffff;
+  --control-hover-bg: rgba(255, 255, 255, 0.1);
+  --control-play-bg: #ffffff;
+  --control-play-icon: #121212;
   --range-track: #444444;
   --scrollbar: #3a3a3a;
   --scrollbar-hover: #555555;
@@ -480,35 +488,43 @@ body.col-resizing * {
   padding: 0 16px;
 }
 
-#transport { display: flex; align-items: center; gap: 12px; }
+/* Transport, modeled on SoundCloud's player bar: 24×32 skip buttons and a
+   32px filled play/pause circle, 16px apart, 24px before shuffle. */
+#transport { display: flex; align-items: center; gap: 16px; }
 
 #transport button {
-  border: none;
-  background: transparent;
-  color: var(--text-mid);
-  font-size: 16px;
-  cursor: pointer;
-}
-
-#transport button:hover { color: var(--text); }
-
-#btn-shuffle { display: flex; align-items: center; padding: 4px; }
-#btn-shuffle.active,
-#btn-shuffle.active:hover { color: var(--accent); }
-
-#btn-play {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background: var(--accent) !important;
-  color: #ffffff !important;
-  font-size: 14px;
   display: flex;
   align-items: center;
   justify-content: center;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--control);
+  cursor: pointer;
 }
 
-#btn-play:hover { background: var(--accent-hover) !important; }
+#transport button:hover { background: var(--control-hover-bg); }
+
+#btn-prev,
+#btn-next { width: 24px; height: 32px; padding: 0; }
+
+#transport #btn-play {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--control-play-bg);
+  color: var(--control-play-icon);
+}
+
+#transport #btn-play:hover { opacity: 0.85; }
+
+#btn-play:not(.playing) .icon-pause,
+#btn-play.playing .icon-play { display: none; }
+
+#btn-shuffle { padding: 6px 12px; margin-left: 8px; } /* 40×28, like SoundCloud */
+#btn-shuffle.active,
+#btn-shuffle.active:hover { color: var(--accent); }
 
 #wave-wrap {
   flex: 1;
@@ -577,17 +593,22 @@ body.col-resizing * {
   flex-shrink: 0;
 }
 
+/* Same color and hover as the transport buttons. */
 #btn-volume {
   display: flex;
   align-items: center;
-  padding: 6px;
+  justify-content: center;
+  width: 24px;
+  height: 32px;
+  padding: 0;
   border: none;
+  border-radius: 4px;
   background: transparent;
-  color: var(--text-mid);
+  color: var(--control);
   cursor: pointer;
 }
 
-#btn-volume:hover { color: var(--text); }
+#btn-volume:hover { background: var(--control-hover-bg); }
 
 /* Icon follows the level: muted (×), low (one wave), high (two waves). */
 #btn-volume[data-level="muted"] .vol-wave1,
