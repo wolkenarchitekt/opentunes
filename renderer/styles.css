@@ -321,6 +321,23 @@ body {
 #tracks thead th:hover { color: var(--text); }
 #tracks thead th.sorted { color: var(--accent); }
 
+/* Label shrinks (with ellipsis) before the sort arrow does. */
+.th-inner {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+#tracks thead th.num .th-inner { justify-content: flex-end; }
+
+.th-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sort-arrow { flex-shrink: 0; font-size: 8px; }
+
 /* Drag grip: hints on hover that headers can be reordered */
 #tracks thead th::before {
   content: '\22EE\22EE';

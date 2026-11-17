@@ -49,6 +49,8 @@ const COLUMN_ORDER_KEY = 'columnOrder.v1';
 const COLUMN_WIDTHS_KEY = 'columnWidths.v1';
 const SHUFFLE_KEY = 'shuffle.v1';
 const THEME_KEY = 'theme.v1'; // also read by theme.js before first paint
+const SORT_KEY = 'sort.v1';
+const NOW_PLAYING_KEY = 'nowPlaying.v1'; // { path, time } of the current track
 
 const $ = (id) => document.getElementById(id);
 const audio = new Audio();
@@ -222,6 +224,20 @@ function parseQuery(query) {
 }
 
 /* ---------- Sorting ---------- */
+
+function loadSort() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SORT_KEY));
+    const col = saved && COLUMNS.find((c) => c.id === saved.column);
+    if (col && col.type !== 'cover' && (saved.dir === 1 || saved.dir === -1)) {
+      state.sort = { column: col.id, dir: saved.dir };
+    }
+  } catch {}
+}
+
+function saveSort() {
+  localStorage.setItem(SORT_KEY, JSON.stringify(state.sort));
+}
 
 function compareTracks(a, b) {
   const { column, dir } = state.sort;
@@ -398,16 +414,27 @@ function renderHeader() {
     if (col.type !== 'cover') {
       // The cover column has no label and isn't sortable.
       if (['number', 'duration'].includes(col.type)) th.classList.add('num');
-      let label = col.label;
+      // Label and sort arrow are separate so a narrow column truncates the
+      // label, never the arrow.
+      const inner = document.createElement('span');
+      inner.className = 'th-inner';
+      const label = document.createElement('span');
+      label.className = 'th-label';
+      label.textContent = col.label;
+      inner.appendChild(label);
       if (state.sort.column === col.id) {
         th.classList.add('sorted');
-        label += state.sort.dir === 1 ? ' ▲' : ' ▼';
+        const arrow = document.createElement('span');
+        arrow.className = 'sort-arrow';
+        arrow.textContent = state.sort.dir === 1 ? '▲' : '▼';
+        inner.appendChild(arrow);
       }
-      th.textContent = label;
+      th.appendChild(inner);
       th.addEventListener('click', () => {
         if (suppressSortClick) return; // click was the tail end of a resize
         if (state.sort.column === col.id) state.sort.dir *= -1;
         else state.sort = { column: col.id, dir: 1 };
+        saveSort();
         render();
       });
     }
@@ -540,7 +567,9 @@ function setNowPlayingCover(path) {
   box.appendChild(img);
 }
 
-function playTrack(path, { fromHistory = false } = {}) {
+// autoplay=false + startAt load a track paused at a position (used to
+// restore the last session's track).
+function playTrack(path, { fromHistory = false, autoplay = true, startAt = 0 } = {}) {
   const track = trackByPath(path);
   if (!track) return;
   if (state.shuffle && !fromHistory && state.playingPath && state.playingPath !== path) {
@@ -551,13 +580,42 @@ function playTrack(path, { fromHistory = false } = {}) {
   state.playingPath = path;
   state.selectedPath = path;
   audio.src = window.api.audioUrl(path);
-  audio.play().catch(() => {});
-  prefetchNextTrack();
+  if (startAt > 0) {
+    audio.addEventListener('loadedmetadata', () => {
+      // Skip if another track was started meanwhile; a position at the very
+      // end (track had finished) restarts from the beginning instead.
+      if (state.playingPath === path && startAt < audio.duration - 1) audio.currentTime = startAt;
+    }, { once: true });
+  }
+  if (autoplay) audio.play().catch(() => {}); // prefetch of the next track starts on 'play'
+  saveNowPlaying(startAt);
   setNowPlayingCover(path);
   $('np-title').textContent = track.title;
   $('np-artist').textContent = track.artist || ' ';
   loadWaveform(path);
   updateRowHighlights();
+}
+
+/* ---------- Remembered track ---------- */
+
+let nowPlayingSavedTime = 0; // playback position of the last save
+
+function saveNowPlaying(time = audio.currentTime || 0) {
+  if (!state.playingPath) return;
+  nowPlayingSavedTime = time;
+  localStorage.setItem(NOW_PLAYING_KEY, JSON.stringify({ path: state.playingPath, time: Math.floor(time) }));
+}
+
+// Loads last session's track paused at its position and scrolls to it.
+function restoreNowPlaying() {
+  let saved = null;
+  try {
+    saved = JSON.parse(localStorage.getItem(NOW_PLAYING_KEY));
+  } catch {}
+  if (!saved || typeof saved.path !== 'string' || !trackByPath(saved.path)) return;
+  playTrack(saved.path, { autoplay: false, startAt: Number(saved.time) || 0 });
+  const row = [...$('track-rows').children].find((tr) => tr.dataset.path === saved.path);
+  if (row) row.scrollIntoView({ block: 'center' });
 }
 
 /* ---------- Waveform ---------- */
@@ -1054,14 +1112,31 @@ function wireEvents() {
   $('btn-shuffle').addEventListener('click', () => setShuffle(!state.shuffle));
   setShuffle(localStorage.getItem(SHUFFLE_KEY) === '1');
   audio.addEventListener('play', updatePlayButton);
+  audio.addEventListener('play', prefetchNextTrack);
   audio.addEventListener('pause', updatePlayButton);
   audio.addEventListener('ended', () => stepTrack(1));
-  audio.addEventListener('timeupdate', () => {
+  const updateTimes = () => {
     $('time-current').textContent = formatDuration(audio.currentTime);
     if (audio.duration) $('time-total').textContent = formatDuration(audio.duration);
     drawWaveform();
+  };
+  // Also shows the length of a restored (paused) track before it plays.
+  audio.addEventListener('loadedmetadata', updateTimes);
+  // Remember the position. Before metadata loads, currentTime is 0 and a
+  // save would overwrite the position a restored track is about to seek to.
+  const savePosition = () => {
+    if (audio.readyState >= HTMLMediaElement.HAVE_METADATA) saveNowPlaying();
+  };
+  audio.addEventListener('timeupdate', () => {
+    updateTimes();
+    if (Math.abs(audio.currentTime - nowPlayingSavedTime) >= 2) savePosition();
   });
-  audio.addEventListener('seeked', drawWaveform);
+  audio.addEventListener('pause', savePosition);
+  audio.addEventListener('seeked', () => {
+    drawWaveform();
+    savePosition();
+  });
+  window.addEventListener('pagehide', savePosition);
   $('waveform').addEventListener('click', (e) => {
     if (!audio.duration) return;
     const rect = $('waveform').getBoundingClientRect();
@@ -1129,10 +1204,12 @@ function wireEvents() {
 async function init() {
   loadVisibleColumns();
   loadColumnLayout();
+  loadSort();
   buildColumnsMenu();
   wireEvents();
   drawWaveform();
   applyLibrary(await window.api.getLibrary());
+  restoreNowPlaying();
 }
 
 init();
