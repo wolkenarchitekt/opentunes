@@ -48,9 +48,28 @@ const COLUMNS_STORAGE_KEY = 'visibleColumns.v2';
 const COLUMN_ORDER_KEY = 'columnOrder.v1';
 const COLUMN_WIDTHS_KEY = 'columnWidths.v1';
 const SHUFFLE_KEY = 'shuffle.v1';
+const THEME_KEY = 'theme.v1'; // also read by theme.js before first paint
 
 const $ = (id) => document.getElementById(id);
 const audio = new Audio();
+
+/* ---------- Theme (light / dark) ---------- */
+
+const systemDark = window.matchMedia('(prefers-color-scheme: dark)');
+
+function currentTheme() {
+  return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+}
+
+// save=false applies a theme without making it an explicit choice, so the
+// app keeps following the OS setting until the toggle is used.
+function setTheme(theme, { save = true } = {}) {
+  document.documentElement.dataset.theme = theme;
+  if (save) localStorage.setItem(THEME_KEY, theme);
+  $('btn-theme').title = theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode';
+  waveColors = null; // canvas colors come from the theme's CSS variables
+  drawWaveform();
+}
 
 /* ---------- Column visibility ---------- */
 
@@ -625,7 +644,23 @@ async function loadWaveform(path) {
   }
 }
 
+// Bar colors from the --wave-* CSS variables; reset by setTheme().
+let waveColors = null;
+
+function readWaveColors() {
+  const css = getComputedStyle(document.documentElement);
+  const get = (name) => css.getPropertyValue(name).trim();
+  return {
+    bar: get('--wave'),
+    reflect: get('--wave-reflect'),
+    played: get('--wave-played'),
+    playedReflect: get('--wave-played-reflect'),
+  };
+}
+
 function drawWaveform() {
+  if (!waveColors) waveColors = readWaveColors();
+  const colors = waveColors;
   const canvas = $('waveform');
   const dpr = window.devicePixelRatio || 1;
   const w = canvas.clientWidth;
@@ -654,10 +689,10 @@ function drawWaveform() {
     const played = (i + 0.5) / bars <= progress;
     const x = i * step;
     const barH = Math.max(1, peak * topHeight);
-    ctx.fillStyle = played ? '#ff5500' : '#bbbbbb';
+    ctx.fillStyle = played ? colors.played : colors.bar;
     ctx.fillRect(x, topHeight - barH, barWidth, barH);
     // SoundCloud-style lighter reflection below the baseline
-    ctx.fillStyle = played ? '#ffb399' : '#e0e0e0';
+    ctx.fillStyle = played ? colors.playedReflect : colors.reflect;
     ctx.fillRect(x, topHeight + 2, barWidth, Math.max(1, peak * bottomHeight));
   }
 }
@@ -864,6 +899,13 @@ function wireEvents() {
   document.addEventListener('click', (e) => {
     if (!$('columns-wrap').contains(e.target)) $('columns-menu').classList.add('hidden');
   });
+
+  $('btn-theme').addEventListener('click', () => setTheme(currentTheme() === 'dark' ? 'light' : 'dark'));
+  // Follow OS light/dark changes until the user picks a theme explicitly.
+  systemDark.addEventListener('change', (e) => {
+    if (!localStorage.getItem(THEME_KEY)) setTheme(e.matches ? 'dark' : 'light', { save: false });
+  });
+  setTheme(currentTheme(), { save: false }); // sync the toggle's tooltip
 
   const tbody = $('track-rows');
   tbody.addEventListener('click', (e) => {

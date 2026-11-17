@@ -1,14 +1,76 @@
+/* Theme tokens. theme.js sets data-theme on <html> before first paint;
+   the waveform canvas reads the --wave-* values from renderer.js. */
 :root {
+  color-scheme: light;
   --header-bg: #333333;
   --bg: #ffffff;
   --bg-soft: #f2f2f2;
   --bg-hover: #f8f8f8;
   --bg-active: #f2f2f2;
+  --bg-elevated: #ffffff;
+  --menu-hover: #f8f8f8;
   --text: #333333;
+  --text-mid: #666666;
   --text-dim: #999999;
+  --text-faint: #b0b0b0;
   --accent: #ff5500;
+  --accent-hover: #ff7733;
   --accent-soft: #fff3ec;
   --border: #e5e5e5;
+  --border-soft: #f5f5f5;
+  --input-bg: #ffffff;
+  --input-border: #cccccc;
+  --input-border-hover: #999999;
+  --search-bg: #e5e5e5;
+  --search-bg-focus: #ffffff;
+  --search-text: #333333;
+  --star-off: #cccccc;
+  --range-track: #cccccc;
+  --range-thumb: #666666;
+  --scrollbar: #cccccc;
+  --scrollbar-hover: #999999;
+  --warning-bg: #fff4e0;
+  --warning-text: #a05a00;
+  --warning-border: #f0d9a8;
+  --wave: #bbbbbb;
+  --wave-reflect: #e0e0e0;
+  --wave-played: #ff5500;
+  --wave-played-reflect: #ffb399;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --header-bg: #222222;
+  --bg: #121212;
+  --bg-soft: #1a1a1a;
+  --bg-hover: #1c1c1c;
+  --bg-active: #262626;
+  --bg-elevated: #242424;
+  --menu-hover: #303030;
+  --text: #e6e6e6;
+  --text-mid: #aaaaaa;
+  --text-dim: #8c8c8c;
+  --text-faint: #555555;
+  --accent-soft: rgba(255, 85, 0, 0.15);
+  --border: #2e2e2e;
+  --border-soft: #1e1e1e;
+  --input-bg: #121212;
+  --input-border: #3d3d3d;
+  --input-border-hover: #666666;
+  --search-bg: #3a3a3a;
+  --search-bg-focus: #4a4a4a;
+  --search-text: #e6e6e6;
+  --star-off: #444444;
+  --range-track: #444444;
+  --range-thumb: #aaaaaa;
+  --scrollbar: #3a3a3a;
+  --scrollbar-hover: #555555;
+  --warning-bg: #33260f;
+  --warning-text: #ffc266;
+  --warning-border: #5a4220;
+  --wave: #4d4d4d;
+  --wave-reflect: #2c2c2c;
+  --wave-played-reflect: #7a3010;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -60,17 +122,25 @@ body {
   padding: 7px 14px;
   border: none;
   border-radius: 4px;
-  background: #e5e5e5;
-  color: #333333;
+  background: var(--search-bg);
+  color: var(--search-text);
   font-size: 13px;
   outline: none;
 }
 
-#search:focus { background: #ffffff; }
+#search:focus { background: var(--search-bg-focus); }
 
-#columns-wrap { position: relative; margin-left: auto; }
+/* The top bar is dark in both themes, so its buttons keep fixed colors. */
+#topbar-actions {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  margin-left: auto;
+}
 
-#btn-columns {
+#columns-wrap { position: relative; }
+
+.topbar-btn {
   padding: 7px 14px;
   border: 1px solid #666666;
   border-radius: 4px;
@@ -80,13 +150,23 @@ body {
   cursor: pointer;
 }
 
-#btn-columns:hover { color: #ffffff; border-color: #999999; }
+.topbar-btn:hover { color: #ffffff; border-color: #999999; }
+
+#btn-theme {
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+}
+
+/* Show the icon of the theme a click switches to. */
+:root[data-theme="dark"] #btn-theme .icon-moon,
+:root:not([data-theme="dark"]) #btn-theme .icon-sun { display: none; }
 
 #columns-menu {
   position: absolute;
   right: 0;
   top: calc(100% + 8px);
-  background: #ffffff;
+  background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: 4px;
   padding: 6px;
@@ -106,7 +186,7 @@ body {
   color: var(--text);
 }
 
-#columns-menu label:hover { background: var(--bg-hover); }
+#columns-menu label:hover { background: var(--menu-hover); }
 
 #columns-menu input { accent-color: var(--accent); }
 
@@ -125,7 +205,7 @@ body {
   cursor: pointer;
 }
 
-#btn-reset-columns:hover { background: var(--bg-hover); color: var(--accent); }
+#btn-reset-columns:hover { background: var(--menu-hover); color: var(--accent); }
 
 /* ---------- Content: sidebar + main ---------- */
 
@@ -169,7 +249,7 @@ body {
   padding: 7px 12px;
   border: 1px solid var(--border);
   border-radius: 4px;
-  background: #ffffff;
+  background: var(--bg);
   color: var(--text-dim);
   font-size: 13px;
   cursor: pointer;
@@ -252,7 +332,7 @@ body {
   transform: translateY(-50%);
   font-size: 8px;
   letter-spacing: -1px;
-  color: #b0b0b0;
+  color: var(--text-faint);
   opacity: 0;
   transition: opacity 0.15s;
 }
@@ -294,7 +374,7 @@ body.col-resizing * {
 #tracks tbody td {
   padding: 8px 12px;
   color: var(--text-dim);
-  border-bottom: 1px solid #f5f5f5;
+  border-bottom: 1px solid var(--border-soft);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -312,7 +392,7 @@ body.col-resizing * {
   border-radius: 3px;
   overflow: hidden;
   background: var(--bg-active);
-  color: #b0b0b0;
+  color: var(--text-faint);
 }
 
 /* ♪ placeholder, visible until an image loads over it */
@@ -344,7 +424,7 @@ body.col-resizing * {
 
 .num { text-align: right; }
 
-.stars { color: #cccccc; letter-spacing: 2px; cursor: pointer; font-size: 13px; }
+.stars { color: var(--star-off); letter-spacing: 2px; cursor: pointer; font-size: 13px; }
 .stars .on { color: var(--accent); }
 
 #empty-state {
@@ -368,7 +448,7 @@ body.col-resizing * {
   cursor: pointer;
 }
 
-.accent-btn:hover { background: #ff7733; border-color: #ff7733; }
+.accent-btn:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 
 .hidden { display: none !important; }
 
@@ -390,7 +470,7 @@ body.col-resizing * {
 #transport button {
   border: none;
   background: transparent;
-  color: #666666;
+  color: var(--text-mid);
   font-size: 16px;
   cursor: pointer;
 }
@@ -413,7 +493,7 @@ body.col-resizing * {
   justify-content: center;
 }
 
-#btn-play:hover { background: #ff7733 !important; }
+#btn-play:hover { background: var(--accent-hover) !important; }
 
 #wave-wrap {
   flex: 1;
@@ -490,7 +570,7 @@ input[type="range"] {
   flex: 1;
   height: 4px;
   border-radius: 2px;
-  background: #cccccc;
+  background: var(--range-track);
   outline: none;
   cursor: pointer;
 }
@@ -500,7 +580,7 @@ input[type="range"]::-webkit-slider-thumb {
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  background: #666666;
+  background: var(--range-thumb);
 }
 
 input[type="range"]:hover::-webkit-slider-thumb { background: var(--accent); }
@@ -518,7 +598,7 @@ input[type="range"]:hover::-webkit-slider-thumb { background: var(--accent); }
 }
 
 #edit-modal {
-  background: #ffffff;
+  background: var(--bg-elevated);
   border-radius: 6px;
   padding: 24px;
   width: 460px;
@@ -551,9 +631,9 @@ input[type="range"]:hover::-webkit-slider-thumb { background: var(--accent); }
 #edit-form input,
 #edit-form textarea {
   padding: 8px 10px;
-  border: 1px solid #cccccc;
+  border: 1px solid var(--input-border);
   border-radius: 4px;
-  background: #ffffff;
+  background: var(--input-bg);
   color: var(--text);
   font-size: 13px;
   outline: none;
@@ -569,9 +649,9 @@ input[type="range"]:hover::-webkit-slider-thumb { background: var(--accent); }
 #edit-rating { font-size: 20px; padding: 2px 0; }
 
 #edit-warning {
-  background: #fff4e0;
-  color: #a05a00;
-  border: 1px solid #f0d9a8;
+  background: var(--warning-bg);
+  color: var(--warning-text);
+  border: 1px solid var(--warning-border);
   border-radius: 4px;
   padding: 8px 10px;
   font-size: 12px;
@@ -586,19 +666,20 @@ input[type="range"]:hover::-webkit-slider-thumb { background: var(--accent); }
 
 .modal-actions button[type="button"] {
   padding: 9px 22px;
-  border: 1px solid #cccccc;
+  border: 1px solid var(--input-border);
   border-radius: 4px;
-  background: #ffffff;
+  background: var(--bg-elevated);
   color: var(--text-dim);
   font-size: 14px;
   cursor: pointer;
 }
 
-.modal-actions button[type="button"]:hover { color: var(--text); border-color: #999999; }
+.modal-actions button[type="button"]:hover { color: var(--text); border-color: var(--input-border-hover); }
 
 /* ---------- Scrollbars ---------- */
 
 ::-webkit-scrollbar { width: 12px; }
-::-webkit-scrollbar-thumb { background: #cccccc; border-radius: 6px; }
-::-webkit-scrollbar-thumb:hover { background: #999999; }
+::-webkit-scrollbar-thumb { background: var(--scrollbar); border-radius: 6px; }
+::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-hover); }
 ::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-corner { background: transparent; }
