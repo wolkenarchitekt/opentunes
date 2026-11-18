@@ -775,10 +775,15 @@ body.col-resizing * {
   font-size: 12px;
   color: var(--text-dim);
   flex: 1;
+  min-width: 0; /* fields in a .form-row share the width equally */
 }
 
+/* width: 100% instead of the inputs' built-in minimum width, which made the
+   Label / URL / Import Date row wider than the dialog. */
 #edit-form input,
 #edit-form textarea {
+  width: 100%;
+  min-width: 0;
   padding: 8px 10px;
   border: 1px solid var(--input-border);
   border-radius: 4px;
