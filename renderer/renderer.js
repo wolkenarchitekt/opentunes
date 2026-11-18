@@ -49,7 +49,8 @@ const COLUMNS_STORAGE_KEY = 'visibleColumns.v2';
 const COLUMN_ORDER_KEY = 'columnOrder.v1';
 const COLUMN_WIDTHS_KEY = 'columnWidths.v1';
 const SHUFFLE_KEY = 'shuffle.v1';
-const THEME_KEY = 'theme.v1'; // also read by theme.js before first paint
+const THEME_KEY = 'theme.v1'; // also read by prepaint.js before first paint
+const SIDEBAR_KEY = 'sidebarHidden.v1'; // '1' = hidden; also read by prepaint.js
 const SORT_KEY = 'sort.v1';
 const NOW_PLAYING_KEY = 'nowPlaying.v1'; // { path, time } of the current track
 
@@ -72,6 +73,21 @@ function setTheme(theme, { save = true } = {}) {
   $('btn-theme').title = theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode';
   waveColors = null; // canvas colors come from the theme's CSS variables
   drawWaveform();
+}
+
+/* ---------- Sidebar (left pane) ---------- */
+
+function sidebarHidden() {
+  return document.documentElement.classList.contains('sidebar-hidden');
+}
+
+// save=false only syncs the button to the state prepaint.js applied.
+function setSidebarHidden(hidden, { save = true } = {}) {
+  document.documentElement.classList.toggle('sidebar-hidden', hidden);
+  if (save) localStorage.setItem(SIDEBAR_KEY, hidden ? '1' : '0');
+  const btn = $('btn-sidebar');
+  btn.title = hidden ? 'Show sidebar' : 'Hide sidebar';
+  btn.setAttribute('aria-expanded', String(!hidden));
 }
 
 /* ---------- Column visibility ---------- */
@@ -539,6 +555,7 @@ function render() {
   renderHeader();
   renderRows();
   renderSidebar();
+  renderNowPlaying();
 }
 
 // Updates selection/playing classes without rebuilding the table, so the row
@@ -621,10 +638,25 @@ function playTrack(path, { fromHistory = false, autoplay = true, startAt = 0 } =
   if (autoplay) audio.play().catch(() => {}); // prefetch of the next track starts on 'play'
   saveNowPlaying(startAt);
   setNowPlayingCover(path);
-  $('np-title').textContent = track.title;
-  $('np-artist').textContent = track.artist || ' ';
+  renderNowPlaying();
   loadWaveform(path);
   updateRowHighlights();
+}
+
+// Fills the player bar's track text: title, artist, BPM and key. Also runs on
+// every render(), so tag edits to the playing track show up right away. Keeps
+// the last values if the track left the library while still playing.
+function renderNowPlaying() {
+  const track = state.playingPath && trackByPath(state.playingPath);
+  if (!track) return;
+  const NBSP = '\u00a0'; // keeps an empty line's height
+  $('np-title').textContent = track.title || NBSP;
+  $('np-artist').textContent = track.artist || NBSP;
+  for (const [id, value] of [['np-bpm', track.bpm], ['np-key', track.key]]) {
+    const text = value == null || value === '' ? '–' : String(value);
+    $(id).textContent = text;
+    $(id).title = text === '–' ? '' : text; // full value if it's cut off
+  }
 }
 
 /* ---------- Remembered track ---------- */
@@ -1129,6 +1161,9 @@ function wireEvents() {
   });
   setTheme(currentTheme(), { save: false }); // sync the toggle's tooltip
 
+  $('btn-sidebar').addEventListener('click', () => setSidebarHidden(!sidebarHidden()));
+  setSidebarHidden(sidebarHidden(), { save: false });
+
   const tbody = $('track-rows');
   tbody.addEventListener('click', (e) => {
     const star = e.target.closest('[data-star]');
@@ -1148,7 +1183,9 @@ function wireEvents() {
   });
   tbody.addEventListener('contextmenu', (e) => {
     const row = e.target.closest('tr');
-    if (row) openEditModal(row.dataset.path);
+    if (!row) return;
+    e.preventDefault(); // the edit dialog replaces the browser's context menu
+    openEditModal(row.dataset.path);
   });
 
   // Player controls
