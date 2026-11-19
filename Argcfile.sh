@@ -47,7 +47,20 @@ shell() {
 }
 
 # @cmd Run the web server locally (no Docker).
+# @flag --open  Open the app in the default browser once the server is up.
 web() {
+    if [[ "${argc_open:-}" == 1 ]]; then
+        local url="http://localhost:$PORT"
+        local opener=xdg-open
+        [[ "$(uname)" == Darwin ]] && opener=open
+        # Wait (up to ~10s) for the server to answer, then open the browser.
+        (
+            for _ in {1..50}; do
+                curl -s -o /dev/null "$url" && { "$opener" "$url" >/dev/null 2>&1; exit; }
+                sleep 0.2
+            done
+        ) &
+    fi
     node web/server.js
 }
 

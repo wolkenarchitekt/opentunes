@@ -59,6 +59,16 @@ app.post('/api/folders', async (req, res) => {
   res.json(library.state());
 });
 
+// Forgets a library folder and its tracks; files on disk are not touched.
+app.delete('/api/folders', async (req, res) => {
+  const folder = req.body && req.body.path;
+  if (typeof folder !== 'string' || !library.folders.includes(folder)) {
+    return res.status(400).json({ error: `Not a library folder: ${folder}` });
+  }
+  await library.removeFolder(folder);
+  res.json(library.state());
+});
+
 app.post('/api/rescan', async (_req, res) => {
   await library.rescan(onProgress);
   res.json(library.state());

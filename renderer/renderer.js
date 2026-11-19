@@ -33,6 +33,7 @@ const COLUMNS = [
   { id: 'rating', label: 'Rating', type: 'rating', width: 110 },
   { id: 'importedAt', label: 'Imported', type: 'date', width: 110 },
   { id: 'importDate', label: 'Import Date', type: 'date', width: 120 },
+  { id: 'traktorImportDate', label: 'Traktor Import Date', type: 'date', width: 180 },
   { id: 'comment', label: 'Comments', type: 'text', width: 200 },
   { id: 'label', label: 'Label', type: 'text', width: 140 },
   { id: 'url', label: 'URL', type: 'url', width: 200 },
@@ -195,11 +196,14 @@ const FILTER_FIELDS = {
   title: 'text', artist: 'text', album: 'text', key: 'text', filename: 'text',
   comment: 'text', label: 'text', url: 'text',
   bpm: 'number', rating: 'number', year: 'number', release: 'number',
-  imported: 'date', created: 'date', modified: 'date', importdate: 'date',
+  imported: 'date', created: 'date', modified: 'date', importdate: 'date', traktor: 'date',
 };
 
 // filter field -> track property for the ISO date-prefix filters
-const DATE_FILTER_PROPS = { imported: 'importedAt', created: 'fileCreatedAt', modified: 'fileModifiedAt', importdate: 'importDate' };
+const DATE_FILTER_PROPS = {
+  imported: 'importedAt', created: 'fileCreatedAt', modified: 'fileModifiedAt', importdate: 'importDate',
+  traktor: 'traktorImportDate',
+};
 
 function parseQuery(query) {
   const predicates = [];
@@ -542,10 +546,25 @@ function renderSidebar() {
   for (const folder of state.folders) {
     const div = document.createElement('div');
     div.className = 'folder-entry';
-    div.title = folder;
-    div.textContent = folder.split(/[\\/]/).pop() || folder;
+    const name = document.createElement('span');
+    name.className = 'folder-name';
+    name.title = folder;
+    name.textContent = folderName(folder);
+    // × button, shown on hover: removes the folder from the library.
+    const remove = document.createElement('button');
+    remove.className = 'folder-remove';
+    remove.title = 'Remove folder from library';
+    remove.setAttribute('aria-label', `Remove ${folderName(folder)} from library`);
+    remove.innerHTML =
+      '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8m0-8-8 8"/></svg>';
+    remove.addEventListener('click', () => removeFolder(folder));
+    div.append(name, remove);
     list.appendChild(div);
   }
+}
+
+function folderName(folder) {
+  return folder.split(/[\\/]/).filter(Boolean).pop() || folder;
 }
 
 function render() {
@@ -1136,6 +1155,34 @@ async function addFolder() {
 async function rescan() {
   applyLibrary(await window.api.rescan());
   $('scan-status').textContent = '';
+}
+
+// Same rule as Library.removeFolder (lib/library.js): a track goes when it's
+// inside the folder and no other library folder covers it.
+function isInFolder(trackPath, folder) {
+  const base = folder.replace(/[\\/]+$/, '');
+  return trackPath.startsWith(base + '/') || trackPath.startsWith(base + '\\');
+}
+
+async function removeFolder(folder) {
+  const others = state.folders.filter((f) => f !== folder);
+  const leaving = state.tracks.filter(
+    (t) => isInFolder(t.path, folder) && !others.some((f) => isInFolder(t.path, f))
+  );
+  const rated = leaving.filter((t) => t.rating).length;
+  const count = leaving.length === 1 ? '1 track' : `${leaving.length} tracks`;
+  let message =
+    `Remove "${folderName(folder)}" from the library?\n\n${folder}\n\n` +
+    `${count} will be removed from OpenTunes. The files on disk are not deleted.`;
+  if (leaving.length) {
+    // Everything else lives in the files' tags and comes back on re-adding.
+    message +=
+      '\n\nRatings and "Imported" dates are stored only in the library and are lost, ' +
+      'even if you add the folder again later' +
+      (rated ? ` (${rated} of these tracks ${rated === 1 ? 'is' : 'are'} rated).` : '.');
+  }
+  if (!window.confirm(message)) return;
+  applyLibrary(await window.api.removeFolder(folder));
 }
 
 /* ---------- Events ---------- */

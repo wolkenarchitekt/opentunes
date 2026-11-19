@@ -31,6 +31,14 @@ if (!window.api) {
       }
       return result;
     },
+    removeFolder: async (folder) => {
+      const result = await json('/api/folders', { method: 'DELETE', ...jsonBody({ path: folder }) });
+      if (result.error) {
+        window.alert(result.error);
+        return json('/api/library');
+      }
+      return result;
+    },
     rescan: () => json('/api/rescan', { method: 'POST' }),
     saveTags: (path, tags) => json('/api/tracks/tags', { method: 'PUT', ...jsonBody({ path, tags }) }),
     readAudio: async (path) => {

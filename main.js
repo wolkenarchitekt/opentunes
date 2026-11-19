@@ -24,6 +24,11 @@ function registerIpc() {
     return library.state();
   });
 
+  ipcMain.handle('library:remove-folder', async (_event, folder) => {
+    await library.removeFolder(folder);
+    return library.state();
+  });
+
   ipcMain.handle('library:rescan', async () => {
     await library.rescan(sendProgress);
     return library.state();

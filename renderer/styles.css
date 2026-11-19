@@ -291,10 +291,48 @@ body {
 }
 
 .folder-entry {
-  padding: 4px 8px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 2px 2px 8px;
+  border-radius: 4px;
+}
+
+.folder-entry:hover { background: var(--bg-hover); }
+
+.folder-name {
+  flex: 1;
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Remove (×): appears on hover or keyboard focus; always shown on touch
+   screens, which have no hover. */
+.folder-remove {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  opacity: 0;
+}
+
+.folder-entry:hover .folder-remove,
+.folder-remove:focus-visible { opacity: 1; }
+
+.folder-remove:hover { color: var(--accent); background: var(--accent-soft); }
+
+@media (hover: none) {
+  .folder-remove { opacity: 1; }
 }
 
 #sidebar-footer {
