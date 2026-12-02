@@ -1,0 +1,221 @@
+# OpenTunes
+
+A music player for people who care about their tags. OpenTunes plays your
+local files like any player, but treats **BPM, musical key, rating, label and
+import dates** as first-class data: you can show them as columns, sort by them,
+filter with a small query language and edit them, and the edits are written
+back into the audio files in the fields DJ software such as Traktor reads.
+
+It runs as an **Electron desktop app** or as a **web app** served from your
+own machine or a Docker container, with the same interface in both.
+
+![OpenTunes library with waveform player](docs/screenshots/main.png)
+
+## What makes it different
+
+- **More metadata than the usual player.** Besides title, artist, album and
+  release year, OpenTunes shows BPM, key, a 5-star rating, record label,
+  comments, a URL, your own import date, Traktor's import date, when the
+  track entered the library, and the file's name, creation and modification
+  times. Every one of them can be a column.
+- **Sort and filter on all of it.** Click a column header to sort. Type
+  queries like `bpm:122-128 key:8a rating:>=4 imported:2026` into the
+  search field to narrow the list down (see [Search](#search)).
+- **Your choice of columns.** Right-click the table header to show or hide
+  columns, drag headers to reorder them, drag their edges to resize them.
+  The layout is remembered.
+- **Tags go into the files, in the right places.** Edits are written with
+  [node-taglib-sharp](https://github.com/benrr101/node-taglib-sharp). Ratings
+  on MP3s go into Traktor's own `POPM` frame. BPM, key and label are written
+  under the field names other taggers use, and OpenTunes also reads the
+  alternative names other tools write (see [How tags are stored](#how-tags-are-stored)).
+- **Album art editing.** Upload, drag in or paste a JPEG/PNG cover in the tag
+  editor, or remove the embedded one.
+- **A SoundCloud-style player.** Each track gets a waveform; click anywhere
+  in it to jump to that position. Waveforms are computed once and cached, in
+  the background with ffmpeg if it's installed, otherwise on first play.
+
+| Search with filters | Tag editor with album art | Choose columns |
+|---|---|---|
+| ![Filtering by BPM range and rating](docs/screenshots/search.png) | ![Edit Tags dialog](docs/screenshots/edit-tags.png) | ![Column chooser opened from the table header](docs/screenshots/columns.png) |
+
+## Installation
+
+Requirements:
+
+- [Node.js](https://nodejs.org/) with npm (the Docker image uses Node 24)
+- [ffmpeg](https://ffmpeg.org/) (optional): pre-computes waveforms in the
+  background after a scan; without it they are computed when a track is first played
+
+```bash
+git clone <repository-url> opentunes
+cd opentunes
+npm install
+```
+
+`npm install` also downloads Electron, which is only needed for the desktop app.
+
+## Running
+
+### Desktop app
+
+```bash
+npm start
+```
+
+On NixOS the Electron binary that npm downloads can't load its system
+libraries; use the one from nixpkgs instead:
+
+```bash
+npm run start:nix
+```
+
+Click **+ Add Folder** and pick your music folder. OpenTunes scans it
+recursively and remembers it; **↻ Rescan** picks up files you've added or
+removed since.
+
+### Web app
+
+```bash
+npm run web
+```
+
+Then open <http://localhost:8321>. **+ Add Folder** asks for a folder path on
+the machine running the server. Audio is streamed as-is, with range requests,
+so seeking is instant.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PORT` | `8321` | HTTP port |
+| `HOST` | `0.0.0.0` | Interface to listen on; `127.0.0.1` keeps it local |
+| `OPENTUNES_DATA_DIR` | `~/.config/OpenTunes` | Where the library and waveform cache are kept |
+
+On Linux the default data directory is the same one the desktop app uses, so
+both share one library.
+
+The web server has no authentication. Anyone who can reach the port can
+browse, play and edit your library.
+
+### Docker
+
+The image contains the web app only:
+
+```bash
+docker build -t opentunes-web .
+docker run -d --name opentunes -p 8321:8321 \
+  -v opentunes-data:/data \
+  -v ~/Music:/music:ro \
+  opentunes-web
+```
+
+Then add `/music` as a folder in the UI. With the music mounted read-only
+(`:ro`), tag edits are kept in the library but can't be written to the files;
+drop `:ro` if you want them written. The image has no ffmpeg, so waveforms are
+computed in the browser on first play and then cached in `/data`.
+
+### Task runner
+
+[`Argcfile.sh`](Argcfile.sh) wraps the commands above for
+[argc](https://github.com/sigoden/argc): `argc desktop`, `argc web --open`,
+`argc docker build`, `argc docker run --music ~/Music [--rw]`, `argc docker logs`
+and `argc docker stop`.
+
+## Using it
+
+| Action | How |
+|---|---|
+| Play a track | Double-click it, or select it and press Enter |
+| Seek | Click in the waveform, or press ← / → for 5 seconds back / forward |
+| Rate | Click a star in the Rating column; click the same star again to clear it |
+| Edit tags and album art | Right-click a track |
+| Sort | Click a column header; click again to reverse |
+| Show / hide columns | Right-click the table header |
+| Reorder / resize columns | Drag a header / drag its right edge |
+| Remove a folder | Hover it in the sidebar and click ×; the files on disk are not touched |
+| Light / dark mode | Button at the top right. Desktop follows the OS by default, the web app starts dark |
+
+### Keyboard shortcuts
+
+| Key | Action |
+|---|---|
+| Space | Play / pause |
+| ↑ / ↓ | Select previous / next track |
+| Home / End | Select first / last track |
+| Enter | Play the selected track |
+| ← / → | Seek 5 seconds back / forward |
+| Shift + ↑ / ↓ | Volume up / down |
+| M | Mute |
+| S | Shuffle on / off |
+| Esc | Close the tag editor or the column menu |
+| Media keys | Previous / next track |
+
+OpenTunes remembers the last track and its position, the sort order, the
+column layout, shuffle, volume, theme and whether the sidebar is hidden.
+
+### Search
+
+Words without a field name match title, artist, album, key, comments and
+label; all words must match. Add `field:value` filters to narrow it down.
+Everything is case-insensitive.
+
+| Filter | Fields | Examples |
+|---|---|---|
+| Text (contains) | `title` `artist` `album` `key` `label` `comment` `filename` `url` | `artist:aurelia` `key:8a` `label:lumen` |
+| Number | `bpm` `rating` `year` (alias `release`) | `bpm:124` `bpm:122-128` `rating:>=4` `year:<2020` |
+| Date (ISO prefix) | `imported` (added to the library), `importdate`, `traktor`, `created`, `modified` | `imported:2026` `importdate:2026-07` `modified:2026-07-08` |
+
+For example, `bpm:122-128 rating:>=4 key:8a` finds tracks rated four stars or
+more between 122 and 128 BPM in key 8A.
+
+## How tags are stored
+
+OpenTunes keeps its library in `library.json` in its data directory (desktop
+app on Linux: `~/.config/OpenTunes`; web app: `OPENTUNES_DATA_DIR`), with
+cached waveforms in `waveforms/` next to it. When you save in the tag editor,
+the values go into the library and into the file:
+
+| Field | MP3 (ID3v2) | FLAC, Ogg, Opus | M4A / MP4 |
+|---|---|---|---|
+| Title, artist, album, year, comments | standard frames | standard fields | standard atoms |
+| BPM | `TBPM` | `BPM` | `tmpo` |
+| Key | `TKEY` | `INITIALKEY` and `KEY` | `----:com.apple.iTunes:initialkey` |
+| Rating | `POPM` by `traktor@native-instruments.de`, 51 per star (Traktor's scale) | library only | library only |
+| Label | `TPUB` | `LABEL` and `ORGANIZATION` | `----:com.apple.iTunes:LABEL` and `publisher` |
+| URL | `WOAF` | `WEBSITE` | library only |
+| Library import date | `TXXX:IMPORT_DATE` | `IMPORT_DATE` | library only |
+| Album art | front cover (`APIC`) | FLAC: `PICTURE` block; Ogg, Opus: `METADATA_BLOCK_PICTURE` | `covr` |
+
+When scanning, OpenTunes also accepts the alternative names other tools
+write: `TEMPO` for BPM, `INITIALKEY` for key, and `publisher` or a
+differently capitalised `Label` atom for the label.
+
+- **Traktor import date** (`TRAKTOR_IMPORT_DATE`) is read, never written.
+- **Imported** (when the track entered the library) and the file's name and
+  created/modified times are never stored in the file.
+- Once a track is in the library, OpenTunes keeps its own copy of the tags. A
+  rescan adds new files and drops missing ones but does not re-read tracks it
+  already knows, so edits made in other taggers afterwards don't show up
+  until the folder is removed and added again.
+
+### Supported formats
+
+Scanned and taggable: `.mp3` `.flac` `.m4a` `.mp4` `.aac` `.ogg` `.opus`
+`.wav` `.wma` `.aiff` `.aif`. Playback uses Chromium's decoders: MP3, FLAC,
+AAC/M4A/MP4, Ogg Vorbis, Opus and WAV play. WMA and AIFF are listed but don't
+play.
+
+## Project layout
+
+| Path | Contents |
+|---|---|
+| `main.js`, `preload.js` | Electron main process: IPC, the `cover://` protocol for album art, `window.api` for the page |
+| `renderer/` | The UI shared by both variants (`index.html`, `renderer.js`, `styles.css`); `api.js` provides `window.api` over HTTP in the browser |
+| `lib/library.js` | Shared engine: folder scanning, tag reading and writing, `library.json`, waveform cache |
+| `web/server.js` | Express server for the web app: REST API, audio streaming, cover art |
+| `Dockerfile`, `Argcfile.sh` | Container image and task runner |
+
+There is no test suite yet.
+
+## License
+
+MIT, as declared in [`package.json`](package.json).
