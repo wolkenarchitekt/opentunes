@@ -14,6 +14,7 @@ const state = {
   playingPath: null,
   editingPath: null,
   editRating: 0,
+  editCover: undefined, // pending album art: undefined = unchanged, null = remove, { blob, url } = new image
   shuffle: false,
   shuffleHistory: [], // paths played before the current one, for "previous"
   shufflePlayed: new Set(), // paths played since the shuffle round started
@@ -489,7 +490,7 @@ function renderRows() {
           img.alt = '';
           // Tracks without embedded art 404; drop the img so the ♪ placeholder shows.
           img.addEventListener('error', () => img.remove());
-          img.src = window.api.coverUrl(track.path);
+          img.src = coverSrc(track);
           box.appendChild(img);
           td.appendChild(box);
           break;
@@ -622,15 +623,26 @@ function trackByPath(path) {
   return state.tracks.find((t) => t.path === path) || null;
 }
 
+// Cover art URL of a track. The file's modification time is part of it, so
+// art that changed (edited here, or by another tagger and rescanned) isn't
+// served from the image cache.
+function coverSrc(track) {
+  return window.api.coverUrl(track.path, track.fileModifiedAt);
+}
+
 // Swaps the player-bar artwork; on a 404 (no embedded art) the img is
-// removed so the ♪ placeholder of .cover-box shows.
-function setNowPlayingCover(path) {
+// removed so the ♪ placeholder of .cover-box shows. Runs on every render, so
+// it only touches the img when the URL changed.
+function setNowPlayingCover(track) {
   const box = $('np-cover');
+  const src = coverSrc(track);
+  if (box.dataset.src === src) return;
+  box.dataset.src = src;
   box.innerHTML = '';
   const img = document.createElement('img');
   img.alt = '';
   img.addEventListener('error', () => img.remove());
-  img.src = window.api.coverUrl(path);
+  img.src = src;
   box.appendChild(img);
 }
 
@@ -656,18 +668,18 @@ function playTrack(path, { fromHistory = false, autoplay = true, startAt = 0 } =
   }
   if (autoplay) audio.play().catch(() => {}); // prefetch of the next track starts on 'play'
   saveNowPlaying(startAt);
-  setNowPlayingCover(path);
   renderNowPlaying();
   loadWaveform(path);
   updateRowHighlights();
 }
 
-// Fills the player bar's track text: title, artist, BPM and key. Also runs on
-// every render(), so tag edits to the playing track show up right away. Keeps
-// the last values if the track left the library while still playing.
+// Fills the player bar's artwork and track text: title, artist, BPM and key.
+// Also runs on every render(), so tag edits to the playing track show up right
+// away. Keeps the last values if the track left the library while still playing.
 function renderNowPlaying() {
   const track = state.playingPath && trackByPath(state.playingPath);
   if (!track) return;
+  setNowPlayingCover(track);
   const NBSP = '\u00a0'; // keeps an empty line's height
   $('np-title').textContent = track.title || NBSP;
   $('np-artist').textContent = track.artist || NBSP;
@@ -1067,6 +1079,7 @@ function openEditModal(path) {
   form.importDate.value = track.importDate || '';
   form.comment.value = track.comment || '';
   starsHtmlInto($('edit-rating'), state.editRating, true);
+  setEditCover(undefined);
   const fileEl = $('edit-file');
   fileEl.textContent = path;
   fileEl.title = path;
@@ -1077,7 +1090,101 @@ function openEditModal(path) {
 
 function closeEditModal() {
   state.editingPath = null;
+  setEditCover(undefined); // with no track: frees a picked image and empties the box
   $('modal-backdrop').classList.add('hidden');
+}
+
+/* ----- Album art in the edit modal ----- */
+
+const COVER_TYPES = ['image/jpeg', 'image/png'];
+
+// Sets the pending album art (see state.editCover) and shows what the track
+// will have after Save: the new image, none, or the art currently in the file.
+function setEditCover(cover) {
+  if (state.editCover) URL.revokeObjectURL(state.editCover.url);
+  state.editCover = cover;
+  const track = state.editingPath && trackByPath(state.editingPath);
+  const src = cover ? cover.url : cover === undefined && track ? coverSrc(track) : null;
+  const box = $('edit-cover');
+  box.innerHTML = '';
+  showingEditCover(false);
+  if (!src) return;
+  // The file's current art 404s when there is none; then the ♪ placeholder shows.
+  const img = document.createElement('img');
+  img.alt = '';
+  img.addEventListener('load', () => img.isConnected && showingEditCover(true));
+  img.addEventListener('error', () => img.remove());
+  img.src = src;
+  box.appendChild(img);
+}
+
+function showingEditCover(shown) {
+  $('btn-cover-change').textContent = shown ? 'Replace' : 'Upload';
+  $('btn-cover-remove').disabled = !shown;
+}
+
+function pickEditCover(file) {
+  if (!COVER_TYPES.includes(file.type)) {
+    showEditWarning('Album art must be a JPEG or PNG image');
+    return;
+  }
+  $('edit-warning').classList.add('hidden');
+  setEditCover({ blob: file, url: URL.createObjectURL(file) });
+}
+
+// First image file among dropped or pasted files, if any.
+function imageFileOf(dataTransfer) {
+  return [...((dataTransfer && dataTransfer.files) || [])].find((f) => f.type.startsWith('image/')) || null;
+}
+
+function wireEditCover() {
+  const box = $('edit-cover');
+  const input = $('edit-cover-file');
+  const pick = () => input.click();
+  box.addEventListener('click', pick);
+  $('btn-cover-change').addEventListener('click', pick);
+  $('btn-cover-remove').addEventListener('click', () => setEditCover(null));
+  input.addEventListener('change', () => {
+    const file = input.files[0];
+    input.value = ''; // choosing the same file again still fires 'change'
+    if (file) pickEditCover(file);
+  });
+
+  // A file dropped anywhere else would make the window navigate to it. Other
+  // drags (column reordering) are left alone.
+  const isFileDrag = (e) => e.dataTransfer && e.dataTransfer.types.includes('Files');
+  document.addEventListener('dragover', (e) => {
+    if (!isFileDrag(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'none';
+  });
+  document.addEventListener('drop', (e) => {
+    if (isFileDrag(e)) e.preventDefault();
+  });
+  box.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'copy';
+    box.classList.add('dragover');
+  });
+  box.addEventListener('dragleave', () => box.classList.remove('dragover'));
+  box.addEventListener('drop', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    box.classList.remove('dragover');
+    const file = imageFileOf(e.dataTransfer);
+    if (file) pickEditCover(file);
+  });
+
+  // Pasting an image (e.g. "Copy image" in a browser) while the dialog is
+  // open sets it as the art; pasted text still goes into the focused field.
+  document.addEventListener('paste', (e) => {
+    if ($('modal-backdrop').classList.contains('hidden')) return;
+    const file = imageFileOf(e.clipboardData);
+    if (!file) return;
+    e.preventDefault();
+    pickEditCover(file);
+  });
 }
 
 async function submitEdit(event) {
@@ -1102,6 +1209,9 @@ async function submitEdit(event) {
     comment: form.comment.value.trim(),
     rating: state.editRating || null,
   };
+  if (state.editCover !== undefined) {
+    tags.cover = state.editCover && { data: new Uint8Array(await state.editCover.blob.arrayBuffer()) };
+  }
   const result = await window.api.saveTags(state.editingPath, tags);
   if (!result.ok) {
     showEditWarning(result.error);
@@ -1291,6 +1401,7 @@ function wireEvents() {
     state.editRating = state.editRating === value ? 0 : value;
     starsHtmlInto($('edit-rating'), state.editRating, true);
   });
+  wireEditCover();
 
   document.addEventListener('keydown', (e) => {
     // Typing in a text field (incl. the Comments textarea) must not trigger shortcuts.

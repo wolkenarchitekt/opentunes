@@ -788,7 +788,7 @@ body.col-resizing * {
   background: var(--bg-elevated);
   border-radius: 6px;
   padding: 24px;
-  width: 460px;
+  width: 520px;
   max-width: 92vw;
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.3);
 }
@@ -837,6 +837,54 @@ body.col-resizing * {
 #edit-form textarea:focus { border-color: var(--accent); }
 
 .form-row { display: flex; gap: 10px; }
+
+/* Album art beside Title / Artist / Album */
+#edit-head { display: flex; gap: 16px; }
+
+#edit-head-fields {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+#edit-head-fields label { flex: none; }
+
+#edit-cover-col {
+  flex-shrink: 0;
+  width: 148px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#edit-cover {
+  width: 148px;
+  height: 148px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+#edit-cover::before { font-size: 44px; }
+
+#edit-cover.dragover { outline: 2px dashed var(--accent); outline-offset: 2px; }
+
+#edit-cover-actions { display: flex; gap: 6px; }
+
+#edit-cover-actions button {
+  flex: 1;
+  padding: 5px 0;
+  border: 1px solid var(--input-border);
+  border-radius: 4px;
+  background: var(--bg-elevated);
+  color: var(--text-mid);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+#edit-cover-actions button:hover:not(:disabled) { color: var(--text); border-color: var(--input-border-hover); }
+#edit-cover-actions button:disabled { opacity: 0.5; cursor: default; }
 
 #edit-rating { font-size: 20px; padding: 2px 0; }
 

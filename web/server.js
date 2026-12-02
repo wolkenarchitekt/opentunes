@@ -16,7 +16,8 @@ const DATA_DIR =
 
 const library = new Library(DATA_DIR);
 const app = express();
-app.use(express.json());
+// Large enough for album art, which tag saves carry base64-encoded.
+app.use(express.json({ limit: '30mb' }));
 app.use(express.static(path.join(__dirname, '..', 'renderer')));
 
 /* ---------- Scan progress via Server-Sent Events ---------- */
@@ -78,6 +79,9 @@ app.put('/api/tracks/tags', async (req, res) => {
   const { path: filePath, tags } = req.body;
   if (typeof filePath !== 'string' || !tags || typeof tags !== 'object') {
     return res.status(400).json({ ok: false, error: 'Expected { path, tags }' });
+  }
+  if (tags.cover && typeof tags.cover.data === 'string') {
+    tags.cover = { data: Buffer.from(tags.cover.data, 'base64') };
   }
   res.json(await library.saveTags(filePath, tags));
 });

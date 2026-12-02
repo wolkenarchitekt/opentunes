@@ -16,6 +16,8 @@ contextBridge.exposeInMainWorld('api', {
   getWaveform: (path) => ipcRenderer.invoke('waveform:get', path),
   saveWaveform: (path, peaks) => ipcRenderer.invoke('waveform:save', path, peaks),
   audioUrl: toFileUrl,
-  coverUrl: (path) => 'cover://local/?path=' + encodeURIComponent(path),
+  // version only busts the image cache after the art changed; it is ignored.
+  coverUrl: (path, version) =>
+    'cover://local/?path=' + encodeURIComponent(path) + (version ? '&v=' + encodeURIComponent(version) : ''),
   onScanProgress: (cb) => ipcRenderer.on('scan:progress', (_event, progress) => cb(progress)),
 });

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; media-src 'self' file: blob:; style-src 'self'; img-src 'self' data: cover:" />
+        content="default-src 'self'; media-src 'self' file: blob:; style-src 'self'; img-src 'self' data: blob: cover:" />
   <title>OpenTunes</title>
   <link rel="icon" type="image/svg+xml" href="assets/icon.svg" />
   <link rel="stylesheet" href="styles.css" />
@@ -148,9 +148,22 @@
       <h2>Edit Tags</h2>
       <div id="edit-file" title=""></div>
       <form id="edit-form">
-        <label>Title <input name="title" type="text" /></label>
-        <label>Artist <input name="artist" type="text" /></label>
-        <label>Album <input name="album" type="text" /></label>
+        <div id="edit-head">
+          <!-- Album art: pick, drop or paste a JPEG/PNG; written to the file on Save -->
+          <div id="edit-cover-col">
+            <div id="edit-cover" class="cover-box" title="Click, drop or paste an image"></div>
+            <div id="edit-cover-actions">
+              <button type="button" id="btn-cover-change">Upload</button>
+              <button type="button" id="btn-cover-remove">Remove</button>
+            </div>
+            <input id="edit-cover-file" type="file" accept="image/jpeg,image/png" hidden />
+          </div>
+          <div id="edit-head-fields">
+            <label>Title <input name="title" type="text" /></label>
+            <label>Artist <input name="artist" type="text" /></label>
+            <label>Album <input name="album" type="text" /></label>
+          </div>
+        </div>
         <div class="form-row">
           <label>Release year <input name="year" type="number" min="0" max="9999" /></label>
           <label>BPM <input name="bpm" type="number" min="0" max="999" /></label>

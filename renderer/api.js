@@ -19,6 +19,15 @@ if (!window.api) {
 
   const audioUrl = (path) => '/api/audio?path=' + encodeURIComponent(path);
 
+  // Album art bytes travel as base64 inside the JSON body.
+  const toBase64 = (bytes) =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result.slice(reader.result.indexOf(',') + 1));
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(new Blob([bytes]));
+    });
+
   window.api = {
     getLibrary: () => json('/api/library'),
     addFolder: async () => {
@@ -40,7 +49,10 @@ if (!window.api) {
       return result;
     },
     rescan: () => json('/api/rescan', { method: 'POST' }),
-    saveTags: (path, tags) => json('/api/tracks/tags', { method: 'PUT', ...jsonBody({ path, tags }) }),
+    saveTags: async (path, tags) => {
+      if (tags.cover) tags = { ...tags, cover: { data: await toBase64(tags.cover.data) } };
+      return json('/api/tracks/tags', { method: 'PUT', ...jsonBody({ path, tags }) });
+    },
     readAudio: async (path) => {
       const res = await fetch(audioUrl(path));
       if (!res.ok) return null;
@@ -53,7 +65,9 @@ if (!window.api) {
     },
     saveWaveform: (path, peaks) => json('/api/waveform', { method: 'PUT', ...jsonBody({ path, peaks }) }),
     audioUrl,
-    coverUrl: (path) => '/api/cover?path=' + encodeURIComponent(path),
+    // version only busts the browser cache after the art changed; it is ignored.
+    coverUrl: (path, version) =>
+      '/api/cover?path=' + encodeURIComponent(path) + (version ? '&v=' + encodeURIComponent(version) : ''),
     onScanProgress: (cb) => scanHandlers.push(cb),
   };
 }
