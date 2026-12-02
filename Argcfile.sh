@@ -6,9 +6,12 @@ IMAGE="${OPENTUNES_IMAGE:-opentunes-web}"
 CONTAINER="${OPENTUNES_CONTAINER:-opentunes}"
 PORT="${PORT:-8321}"
 
+# @cmd
+docker() { :; }
+
 # @cmd Build the web Docker image.
-build() {
-    docker build -t "$IMAGE" .
+docker::build() {
+    command docker build -t "$IMAGE" .
 }
 
 # @cmd Run the web container (music mounted read-only, library in a named volume).
@@ -16,14 +19,14 @@ build() {
 # @option --data=opentunes-data  Named volume (or host path) for the library + caches.
 # @flag --rw  Mount music read-write so the app can write tags back to files.
 # @flag --foreground  Run in the foreground instead of detached.
-run() {
+docker::run() {
     local music_mode=":ro"
     [[ "${argc_rw:-}" == 1 ]] && music_mode=""
     local mode="-d"
     [[ "${argc_foreground:-}" == 1 ]] && mode="--rm"
     # Expand a leading ~ in the music path (defaults/quoted args aren't expanded by the shell).
     local music="${argc_music/#\~/$HOME}"
-    docker run $mode --name "$CONTAINER" \
+    command docker run $mode --name "$CONTAINER" \
         -p "$PORT:8321" \
         -v "$argc_data:/data" \
         -v "$music:/music$music_mode" \
@@ -32,18 +35,18 @@ run() {
 }
 
 # @cmd Follow the container logs.
-logs() {
-    docker logs -f "$CONTAINER"
+docker::logs() {
+    command docker logs -f "$CONTAINER"
 }
 
 # @cmd Stop and remove the container.
-stop() {
-    docker rm -f "$CONTAINER"
+docker::stop() {
+    command docker rm -f "$CONTAINER"
 }
 
 # @cmd Open a shell inside the running container.
-shell() {
-    docker exec -it "$CONTAINER" sh
+docker::shell() {
+    command docker exec -it "$CONTAINER" sh
 }
 
 # @cmd Run the web server locally (no Docker).
