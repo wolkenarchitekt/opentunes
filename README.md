@@ -9,7 +9,7 @@ back into the audio files in the fields DJ software such as Traktor reads.
 It runs as an **Electron desktop app** or as a **web app** served from your
 own machine or a Docker container, with the same interface in both.
 
-![OpenTunes library with waveform player](docs/screenshots/main.png)
+![OpenTunes in use: scrolling the library, choosing columns, filtering by BPM and rating, editing tags and seeking in the waveform](docs/screenshots/demo.gif)
 
 ## What makes it different
 
