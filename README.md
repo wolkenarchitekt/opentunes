@@ -37,7 +37,7 @@ own machine or a Docker container, with the same interface in both.
 
 | Search with filters | Tag editor with album art | Choose columns |
 |---|---|---|
-| ![Filtering by BPM range and rating](docs/screenshots/search.png) | ![Edit Tags dialog](docs/screenshots/edit-tags.png) | ![Column chooser opened from the table header](docs/screenshots/columns.png) |
+| ![Filtering by BPM range, rating and Traktor import date](docs/screenshots/search.png) | ![Edit Tags dialog](docs/screenshots/edit-tags.png) | ![Column chooser opened from the table header](docs/screenshots/columns.png) |
 
 ## Installation
 
