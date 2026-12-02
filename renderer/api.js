@@ -29,6 +29,7 @@ if (!window.api) {
     });
 
   window.api = {
+    isWeb: true, // undefined in Electron
     getLibrary: () => json('/api/library'),
     addFolder: async () => {
       const folder = window.prompt('Path to a music folder on the server:');

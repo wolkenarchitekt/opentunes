@@ -68,7 +68,7 @@ function currentTheme() {
 }
 
 // save=false applies a theme without making it an explicit choice, so the
-// app keeps following the OS setting until the toggle is used.
+// default (OS setting on desktop, dark on the web) stays until the toggle is used.
 function setTheme(theme, { save = true } = {}) {
   document.documentElement.dataset.theme = theme;
   if (save) localStorage.setItem(THEME_KEY, theme);
@@ -1355,9 +1355,11 @@ function wireEvents() {
   window.addEventListener('blur', closeColumnsMenu);
 
   $('btn-theme').addEventListener('click', () => setTheme(currentTheme() === 'dark' ? 'light' : 'dark'));
-  // Follow OS light/dark changes until the user picks a theme explicitly.
+  // The desktop app follows OS light/dark changes until the user picks a
+  // theme explicitly. The web version defaults to dark instead (prepaint.js).
   systemDark.addEventListener('change', (e) => {
-    if (!localStorage.getItem(THEME_KEY)) setTheme(e.matches ? 'dark' : 'light', { save: false });
+    if (window.api.isWeb || localStorage.getItem(THEME_KEY)) return;
+    setTheme(e.matches ? 'dark' : 'light', { save: false });
   });
   setTheme(currentTheme(), { save: false }); // sync the toggle's tooltip
 
