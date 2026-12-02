@@ -1,9 +1,0 @@
-#!/bin/sh
-# Launches OpenTunes, e.g. from a GNOME .desktop entry on NixOS. Uses the
-# nix-provided Electron because the npm-installed binary does not run on
-# NixOS. Desktop launchers may run with a minimal PATH, so this sticks to
-# shell builtins where it can and falls back to NixOS's system profile for nix.
-SELF=$(readlink -f "$0" 2>/dev/null || echo "$0") # resolves a symlinked launcher
-APP_DIR=$(cd "${SELF%/*}/.." && pwd -P)
-NIX=$(command -v nix || echo /run/current-system/sw/bin/nix)
-exec "$NIX" shell nixpkgs#electron --command electron "$APP_DIR"
