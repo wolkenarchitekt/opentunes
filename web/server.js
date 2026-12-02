@@ -8,7 +8,11 @@ const fs = require('fs');
 const { Library } = require('../lib/library');
 
 const PORT = parseInt(process.env.PORT || '8321', 10);
-const HOST = process.env.HOST || '0.0.0.0';
+// The API has no authentication and can read and rewrite audio files in any
+// folder a client adds, so by default only this machine can reach it. Set
+// HOST=0.0.0.0 (as the Docker image does) to listen on all interfaces.
+const HOST = process.env.HOST || '127.0.0.1';
+const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
 const DATA_DIR =
   process.env.OPENTUNES_DATA_DIR ||
   // Same location the Electron app uses on Linux, so both share one library.
@@ -130,7 +134,13 @@ app.get('/api/cover', async (req, res) => {
 
 library.load().then(() => {
   app.listen(PORT, HOST, () => {
-    const shownHost = HOST === '0.0.0.0' ? 'localhost' : HOST;
+    const shownHost = HOST === '0.0.0.0' || HOST === '::' ? 'localhost' : HOST;
     console.log(`OpenTunes web listening on http://${shownHost}:${PORT} (library: ${library.file})`);
+    if (!LOCAL_HOSTS.has(HOST)) {
+      console.warn(
+        `Warning: listening on ${HOST} without authentication. Anyone who can reach port ${PORT} ` +
+          'can add folders on this machine, play their audio files and rewrite their tags.'
+      );
+    }
   });
 });

@@ -19,15 +19,18 @@ docker::build() {
 # @option --data=opentunes-data  Named volume (or host path) for the library + caches.
 # @flag --rw  Mount music read-write so the app can write tags back to files.
 # @flag --foreground  Run in the foreground instead of detached.
+# @flag --lan  Publish the port on all interfaces (no authentication!) instead of localhost only.
 docker::run() {
     local music_mode=":ro"
     [[ "${argc_rw:-}" == 1 ]] && music_mode=""
     local mode="-d"
     [[ "${argc_foreground:-}" == 1 ]] && mode="--rm"
+    local bind="127.0.0.1:"
+    [[ "${argc_lan:-}" == 1 ]] && bind=""
     # Expand a leading ~ in the music path (defaults/quoted args aren't expanded by the shell).
     local music="${argc_music/#\~/$HOME}"
     command docker run $mode --name "$CONTAINER" \
-        -p "$PORT:8321" \
+        -p "$bind$PORT:8321" \
         -v "$argc_data:/data" \
         -v "$music:/music$music_mode" \
         "$IMAGE"
@@ -51,7 +54,9 @@ docker::shell() {
 
 # @cmd Run the web server locally (no Docker).
 # @flag --open  Open the app in the default browser once the server is up.
+# @flag --lan  Listen on all interfaces (no authentication!) instead of localhost only.
 web() {
+    [[ "${argc_lan:-}" == 1 ]] && export HOST=0.0.0.0
     if [[ "${argc_open:-}" == 1 ]]; then
         local url="http://localhost:$PORT"
         local opener=xdg-open

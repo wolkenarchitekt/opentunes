@@ -1300,7 +1300,10 @@ async function removeFolder(folder) {
   const leaving = state.tracks.filter(
     (t) => isInFolder(t.path, folder) && !others.some((f) => isInFolder(t.path, f))
   );
-  const rated = leaving.filter((t) => t.rating).length;
+  // Only formats with ID3v2 tags keep the rating in the file (Traktor's POPM
+  // frame, see lib/library.js); for the rest it lives in the library.
+  const ratingInFile = (t) => /\.(mp3|wav|aac)$/i.test(t.path);
+  const rated = leaving.filter((t) => t.rating && !ratingInFile(t)).length;
   const count = leaving.length === 1 ? '1 track' : `${leaving.length} tracks`;
   let message =
     `Remove "${folderName(folder)}" from the library?\n\n${folder}\n\n` +
@@ -1308,9 +1311,9 @@ async function removeFolder(folder) {
   if (leaving.length) {
     // Everything else lives in the files' tags and comes back on re-adding.
     message +=
-      '\n\nRatings and "Imported" dates are stored only in the library and are lost, ' +
-      'even if you add the folder again later' +
-      (rated ? ` (${rated} of these tracks ${rated === 1 ? 'is' : 'are'} rated).` : '.');
+      '\n\n"Imported" dates, and ratings of tracks other than MP3, WAV and AAC files, are ' +
+      'stored only in the library and are lost, even if you add the folder again later' +
+      (rated ? ` (${rated} of these tracks ${rated === 1 ? 'has such a rating' : 'have such ratings'}).` : '.');
   }
   if (!window.confirm(message)) return;
   applyLibrary(await window.api.removeFolder(folder));

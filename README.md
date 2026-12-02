@@ -48,7 +48,7 @@ Requirements:
   background after a scan; without it they are computed when a track is first played
 
 ```bash
-git clone <repository-url> opentunes
+git clone https://github.com/wolkenarchitekt/opentunes opentunes
 cd opentunes
 npm install
 ```
@@ -70,6 +70,18 @@ libraries; use the one from nixpkgs instead:
 npm run start:nix
 ```
 
+The app runs with Chromium's sandbox, which protects your system from bugs
+triggered by the music files it reads. On some Linux systems Electron refuses
+to start with *"The SUID sandbox helper binary was found, but is not configured
+correctly"*. The proper fix is to give the helper the permissions it asks for:
+
+```bash
+sudo chown root:root node_modules/electron/dist/chrome-sandbox
+sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
+```
+
+`npm run start:no-sandbox` starts without the sandbox instead.
+
 Click **+ Add Folder** and pick your music folder. OpenTunes scans it
 recursively and remembers it; **↻ Rescan** picks up files you've added or
 removed since.
@@ -87,14 +99,17 @@ so seeking is instant.
 | Variable | Default | Meaning |
 |---|---|---|
 | `PORT` | `8321` | HTTP port |
-| `HOST` | `0.0.0.0` | Interface to listen on; `127.0.0.1` keeps it local |
+| `HOST` | `127.0.0.1` | Interface to listen on; `0.0.0.0` makes it reachable from other devices |
 | `OPENTUNES_DATA_DIR` | `~/.config/OpenTunes` | Where the library and waveform cache are kept |
 
 On Linux the default data directory is the same one the desktop app uses, so
 both share one library.
 
-The web server has no authentication. Anyone who can reach the port can
-browse, play and edit your library.
+The web server has **no authentication**, so by default it only accepts
+connections from the same machine. If you set `HOST=0.0.0.0` to use it from
+other devices, anyone who can reach the port can add any folder on that
+machine to the library, play its audio files and rewrite their tags. Only do
+that on a network you trust; the server prints a warning when it starts that way.
 
 ### Docker
 
@@ -102,11 +117,15 @@ The image contains the web app only:
 
 ```bash
 docker build -t opentunes-web .
-docker run -d --name opentunes -p 8321:8321 \
+docker run -d --name opentunes -p 127.0.0.1:8321:8321 \
   -v opentunes-data:/data \
   -v ~/Music:/music:ro \
   opentunes-web
 ```
+
+Inside the container the server listens on all interfaces; `-p 127.0.0.1:…`
+keeps the published port local to the host. Use `-p 8321:8321` to reach it
+from other devices, with the caveat above.
 
 Then add `/music` as a folder in the UI. With the music mounted read-only
 (`:ro`), tag edits are kept in the library but can't be written to the files;
@@ -118,7 +137,8 @@ computed in the browser on first play and then cached in `/data`.
 [`Argcfile.sh`](Argcfile.sh) wraps the commands above for
 [argc](https://github.com/sigoden/argc): `argc desktop`, `argc web --open`,
 `argc docker build`, `argc docker run --music ~/Music [--rw]`, `argc docker logs`
-and `argc docker stop`.
+and `argc docker stop`. `argc web` and `argc docker run` stay local unless you
+add `--lan`.
 
 ## Using it
 
@@ -179,7 +199,7 @@ the values go into the library and into the file:
 | Title, artist, album, year, comments | standard frames | standard fields | standard atoms |
 | BPM | `TBPM` | `BPM` | `tmpo` |
 | Key | `TKEY` | `INITIALKEY` and `KEY` | `----:com.apple.iTunes:initialkey` |
-| Rating | `POPM` by `traktor@native-instruments.de`, 51 per star (Traktor's scale) | library only | library only |
+| Rating | `POPM` by `traktor@native-instruments.de`, 51 per star (Traktor's scale); also in WAV and AAC files | library only | library only |
 | Label | `TPUB` | `LABEL` and `ORGANIZATION` | `----:com.apple.iTunes:LABEL` and `publisher` |
 | URL | `WOAF` | `WEBSITE` | library only |
 | Library import date | `TXXX:IMPORT_DATE` | `IMPORT_DATE` | library only |
@@ -218,4 +238,4 @@ There is no test suite yet.
 
 ## License
 
-MIT, as declared in [`package.json`](package.json).
+[MIT](LICENSE)

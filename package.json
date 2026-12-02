@@ -6,16 +6,22 @@
   "main": "main.js",
   "license": "MIT",
   "scripts": {
-    "start": "electron . --no-sandbox",
+    "start": "electron .",
+    "start:no-sandbox": "electron . --no-sandbox",
     "start:nix": "nix shell nixpkgs#electron --command electron .",
     "web": "node web/server.js"
   },
   "devDependencies": {
-    "electron": "^43.0.0"
+    "electron": "^43.8.13"
   },
   "dependencies": {
     "express": "^5.2.1",
-    "music-metadata": "^11.13.0",
+    "music-metadata": "^11.16.1",
     "node-taglib-sharp": "^6.0.3"
+  },
+  "overrides": {
+    "node-taglib-sharp": {
+      "uuid": "^11.1.1"
+    }
   }
 }
