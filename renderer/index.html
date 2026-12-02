@@ -24,10 +24,6 @@
       <input id="search" type="text" spellcheck="false"
              placeholder="Search  (try: bpm:120-128  key:Am  rating:>=4  imported:2026)" />
       <div id="topbar-actions">
-        <div id="columns-wrap">
-          <button id="btn-columns" class="topbar-btn">Columns &#9662;</button>
-          <div id="columns-menu" class="hidden"></div>
-        </div>
         <button id="btn-theme" class="topbar-btn" title="Switch to dark mode">
           <svg class="icon-moon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
@@ -62,6 +58,7 @@
       <main id="main">
         <div id="table-container">
           <table id="tracks">
+            <!-- Right-click opens #columns-menu to show/hide columns -->
             <thead><tr id="header-row"></tr></thead>
             <tbody id="track-rows"></tbody>
           </table>
@@ -142,6 +139,9 @@
       </div>
     </footer>
   </div>
+
+  <!-- Column chooser, opened at the pointer by right-clicking the table header -->
+  <div id="columns-menu" class="hidden" role="menu" aria-label="Columns"></div>
 
   <div id="modal-backdrop" class="hidden">
     <div id="edit-modal">

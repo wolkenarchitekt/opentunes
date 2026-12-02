@@ -164,8 +164,6 @@ body {
   margin-left: auto;
 }
 
-#columns-wrap { position: relative; }
-
 .topbar-btn {
   padding: 7px 14px;
   border: 1px solid #666666;
@@ -181,17 +179,18 @@ body {
 #btn-theme {
   display: flex;
   align-items: center;
-  padding: 0 8px;
+  padding: 7px 8px; /* 32px tall, as when it stretched to the old Columns button */
 }
 
 /* Show the icon of the theme a click switches to. */
 :root[data-theme="dark"] #btn-theme .icon-moon,
 :root:not([data-theme="dark"]) #btn-theme .icon-sun { display: none; }
 
+/* Column chooser: a context menu placed at the pointer (left/top set in JS) */
 #columns-menu {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 8px);
+  position: fixed;
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   border-radius: 4px;

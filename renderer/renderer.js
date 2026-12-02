@@ -153,8 +153,27 @@ function buildColumnsMenu() {
   const reset = document.createElement('button');
   reset.id = 'btn-reset-columns';
   reset.textContent = 'Reset to defaults';
-  reset.addEventListener('click', resetColumnLayout);
+  reset.addEventListener('click', () => {
+    resetColumnLayout();
+    closeColumnsMenu();
+  });
   menu.appendChild(reset);
+}
+
+// Opens the column chooser at the pointer, kept inside the window. It stays
+// open while columns are toggled; a click elsewhere or Escape closes it.
+function openColumnsMenu(x, y) {
+  const menu = $('columns-menu');
+  buildColumnsMenu();
+  menu.classList.remove('hidden');
+  const margin = 8;
+  const { width, height } = menu.getBoundingClientRect();
+  menu.style.left = `${Math.max(margin, Math.min(x, window.innerWidth - width - margin))}px`;
+  menu.style.top = `${Math.max(margin, Math.min(y, window.innerHeight - height - margin))}px`;
+}
+
+function closeColumnsMenu() {
+  $('columns-menu').classList.add('hidden');
 }
 
 // Restores default column visibility, order and widths.
@@ -165,7 +184,6 @@ function resetColumnLayout() {
   state.visibleColumns = new Set(DEFAULT_VISIBLE);
   state.columnOrder = COLUMNS.map((c) => c.id);
   state.columnWidths = {};
-  buildColumnsMenu();
   render();
 }
 
@@ -375,6 +393,7 @@ function makeResizeHandle(th, col) {
   handle.className = 'col-resize';
   handle.addEventListener('click', (e) => e.stopPropagation());
   handle.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return; // a right-click opens the column chooser instead
     e.preventDefault();
     e.stopPropagation();
     try {
@@ -432,7 +451,9 @@ function renderHeader() {
     th.classList.add(`col-${col.id}`);
     const width = state.columnWidths[col.id] || col.width;
     if (width) th.style.width = `${width}px`;
-    th.title = col.type === 'cover' ? 'Drag to reorder' : `Sort by ${col.label} · drag to reorder`;
+    th.title =
+      (col.type === 'cover' ? 'Drag to reorder' : `Sort by ${col.label} · drag to reorder`) +
+      ' · right-click to show/hide columns';
     if (col.type !== 'cover') {
       // The cover column has no label and isn't sortable.
       if (['number', 'duration'].includes(col.type)) th.classList.add('num');
@@ -1303,13 +1324,35 @@ function wireEvents() {
   $('btn-rescan').addEventListener('click', rescan);
   $('search').addEventListener('input', render);
 
-  $('btn-columns').addEventListener('click', (e) => {
-    e.stopPropagation();
-    $('columns-menu').classList.toggle('hidden');
+  // Column chooser: right-click the table header.
+  $('tracks').tHead.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    openColumnsMenu(e.clientX, e.clientY);
   });
+  const outsideMenu = (e) => !$('columns-menu').contains(e.target);
   document.addEventListener('click', (e) => {
-    if (!$('columns-wrap').contains(e.target)) $('columns-menu').classList.add('hidden');
+    if (outsideMenu(e)) closeColumnsMenu();
   });
+  // A right-click anywhere else (e.g. a row's Edit Tags) closes it too.
+  document.addEventListener('contextmenu', (e) => {
+    if (outsideMenu(e) && !e.target.closest('thead')) closeColumnsMenu();
+  });
+  // Capture phase: the global shortcut handler ignores keys typed into the
+  // menu's checkboxes.
+  document.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key === 'Escape' && !$('columns-menu').classList.contains('hidden')) {
+        e.stopPropagation(); // don't also close the edit dialog or anything else
+        closeColumnsMenu();
+      }
+    },
+    true
+  );
+  // It's placed at the pointer, so it would float off once things move.
+  $('table-container').addEventListener('scroll', closeColumnsMenu);
+  window.addEventListener('resize', closeColumnsMenu);
+  window.addEventListener('blur', closeColumnsMenu);
 
   $('btn-theme').addEventListener('click', () => setTheme(currentTheme() === 'dark' ? 'light' : 'dark'));
   // Follow OS light/dark changes until the user picks a theme explicitly.
@@ -1466,7 +1509,6 @@ async function init() {
   loadVisibleColumns();
   loadColumnLayout();
   loadSort();
-  buildColumnsMenu();
   wireEvents();
   drawWaveform();
   applyLibrary(await window.api.getLibrary());
