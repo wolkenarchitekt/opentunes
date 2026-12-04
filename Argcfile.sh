@@ -74,7 +74,7 @@ web() {
 
 # @cmd Run the Electron desktop app (via nix, per this machine's setup).
 desktop() {
-    nix shell nixpkgs#electron --command electron .
+    electron .
 }
 
 eval "$(argc --argc-eval "$0" "$@")"
