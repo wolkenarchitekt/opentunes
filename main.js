@@ -1,10 +1,80 @@
 const { app, BrowserWindow, ipcMain, dialog, protocol, shell } = require('electron');
 const path = require('path');
 const fsp = require('fs/promises');
-const { Library } = require('./lib/library');
+const { Library, WAVEFORM_SAMPLE_RATE } = require('./lib/library');
 
 let win = null;
 let library = null;
+
+/* ----- Waveform decoding without ffmpeg -----
+ * The library's fallback when ffmpeg isn't installed: Chromium's own audio
+ * decoder in a hidden window (decoder-preload.js), which decodes the few files
+ * the library sends at once in parallel. The window closes again once it has
+ * been idle for a while.
+ */
+
+const DECODER_IDLE_MS = 15000;
+let decoderWin = null;
+let decoderLoaded = null;
+let decoderIdleTimer = null;
+let nextDecodeId = 1;
+const decodes = new Map(); // id -> resolve
+
+function closeDecoder() {
+  clearTimeout(decoderIdleTimer);
+  for (const resolve of decodes.values()) resolve(null);
+  decodes.clear();
+  if (decoderWin && !decoderWin.isDestroyed()) decoderWin.destroy();
+  decoderWin = null;
+  decoderLoaded = null;
+}
+
+function openDecoder() {
+  if (!decoderLoaded) {
+    decoderWin = new BrowserWindow({
+      show: false,
+      webPreferences: {
+        preload: path.join(__dirname, 'decoder-preload.js'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        backgroundThrottling: false,
+      },
+    });
+    decoderWin.webContents.on('render-process-gone', closeDecoder);
+    decoderLoaded = decoderWin.loadURL('about:blank');
+  }
+  return decoderLoaded;
+}
+
+async function decodePcmInWindow(filePath) {
+  // Only while the app window is open: a hidden window left behind would
+  // keep the app from quitting.
+  if (!win) return null;
+  clearTimeout(decoderIdleTimer);
+  try {
+    const data = await fsp.readFile(filePath);
+    await openDecoder();
+    const id = nextDecodeId++;
+    const result = new Promise((resolve) => decodes.set(id, resolve));
+    decoderWin.webContents.send('decoder:decode', id, data, WAVEFORM_SAMPLE_RATE);
+    const pcm = await result;
+    return pcm ? Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength) : null;
+  } catch {
+    return null;
+  } finally {
+    decoderIdleTimer = setTimeout(() => {
+      if (!decodes.size) closeDecoder();
+    }, DECODER_IDLE_MS);
+  }
+}
+
+ipcMain.on('decoder:result', (event, id, pcm) => {
+  if (!decoderWin || event.sender !== decoderWin.webContents) return;
+  const resolve = decodes.get(id);
+  decodes.delete(id);
+  if (resolve) resolve(pcm);
+});
 
 function sendProgress(progress) {
   if (win && !win.isDestroyed()) win.webContents.send('scan:progress', progress);
@@ -75,6 +145,10 @@ function createWindow() {
       nodeIntegration: false,
     },
   });
+  win.on('closed', () => {
+    win = null;
+    closeDecoder();
+  });
   win.setMenuBarVisibility(false);
   // Track URLs open in the system browser, never as new Electron windows.
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -89,7 +163,7 @@ function createWindow() {
 if (process.platform === 'linux') app.setDesktopName('opentunes.desktop');
 
 app.whenReady().then(async () => {
-  library = new Library(app.getPath('userData'));
+  library = new Library(app.getPath('userData'), { decodePcm: decodePcmInWindow });
   await library.load();
   registerIpc();
   registerCoverProtocol();

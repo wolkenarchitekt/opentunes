@@ -32,8 +32,8 @@ own machine or a Docker container, with the same interface in both.
 - **Album art editing.** Upload, drag in or paste a JPEG/PNG cover in the tag
   editor, or remove the embedded one.
 - **A SoundCloud-style player.** Each track gets a waveform; click anywhere
-  in it to jump to that position. Waveforms are computed once and cached, in
-  the background with ffmpeg if it's installed, otherwise on first play.
+  in it to jump to that position. Waveforms are computed once, in the
+  background after each scan, and cached.
 
 | Search with filters | Tag editor with album art | Choose columns |
 |---|---|---|
@@ -44,8 +44,9 @@ own machine or a Docker container, with the same interface in both.
 Requirements:
 
 - [Node.js](https://nodejs.org/) with npm (the Docker image uses Node 24)
-- [ffmpeg](https://ffmpeg.org/) (optional): pre-computes waveforms in the
-  background after a scan; without it they are computed when a track is first played
+- [ffmpeg](https://ffmpeg.org/) (optional): computes waveforms faster. Without it
+  the desktop app uses its built-in decoder, and the web app (outside Docker)
+  computes them in the browser when a track is first played
 
 ```bash
 git clone https://github.com/wolkenarchitekt/opentunes opentunes
@@ -129,8 +130,8 @@ from other devices, with the caveat above.
 
 Then add `/music` as a folder in the UI. With the music mounted read-only
 (`:ro`), tag edits are kept in the library but can't be written to the files;
-drop `:ro` if you want them written. The image has no ffmpeg, so waveforms are
-computed in the browser on first play and then cached in `/data`.
+drop `:ro` if you want them written. The image includes ffmpeg, which computes
+the waveforms after each scan and caches them in `/data`.
 
 ### Task runner
 
@@ -229,6 +230,7 @@ play.
 | Path | Contents |
 |---|---|
 | `main.js`, `preload.js` | Electron main process: IPC, the `cover://` protocol for album art, `window.api` for the page |
+| `decoder-preload.js` | Hidden window that decodes waveforms with Electron's built-in decoder when ffmpeg isn't installed |
 | `renderer/` | The UI shared by both variants (`index.html`, `renderer.js`, `styles.css`); `api.js` provides `window.api` over HTTP in the browser |
 | `lib/library.js` | Shared engine: folder scanning, tag reading and writing, `library.json`, waveform cache |
 | `web/server.js` | Express server for the web app: REST API, audio streaming, cover art |
