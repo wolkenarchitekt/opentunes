@@ -15,9 +15,9 @@ own machine or a Docker container, with the same interface in both.
 
 - **More metadata than the usual player.** Besides title, artist, album and
   release year, OpenTunes shows BPM, key, a 5-star rating, record label,
-  comments, a URL, your own import date, Traktor's import date, when the
-  track entered the library, and the file's name, creation and modification
-  times. Every one of them can be a column.
+  comments, a URL, your own import date, when the track entered the
+  library, and the file's name, creation and modification times. Every one
+  of them can be a column.
 - **Sort and filter on all of it.** Click a column header to sort. Type
   queries like `bpm:122-128 key:8a rating:>=4 imported:2026` into the
   search field to narrow the list down (see [Search](#search)).
@@ -37,7 +37,7 @@ own machine or a Docker container, with the same interface in both.
 
 | Search with filters | Tag editor with album art | Choose columns |
 |---|---|---|
-| ![Filtering by BPM range, rating and Traktor import date](docs/screenshots/search.png) | ![Edit Tags dialog](docs/screenshots/edit-tags.png) | ![Column chooser opened from the table header](docs/screenshots/columns.png) |
+| ![Filtering by BPM range and rating](docs/screenshots/search.png) | ![Edit Tags dialog](docs/screenshots/edit-tags.png) | ![Column chooser opened from the table header](docs/screenshots/columns.png) |
 
 ## Installation
 
@@ -183,7 +183,7 @@ Everything is case-insensitive.
 |---|---|---|
 | Text (contains) | `title` `artist` `album` `key` `label` `comment` `filename` `url` | `artist:aurelia` `key:8a` `label:lumen` |
 | Number | `bpm` `rating` `year` (alias `release`) | `bpm:124` `bpm:122-128` `rating:>=4` `year:<2020` |
-| Date (ISO prefix) | `imported` (added to the library), `importdate`, `traktor`, `created`, `modified` | `imported:2026` `importdate:2026-07` `modified:2026-07-08` |
+| Date (ISO prefix) | `imported` (added to the library), `importdate`, `created`, `modified` | `imported:2026` `importdate:2026-07` `modified:2026-07-08` |
 
 For example, `bpm:122-128 rating:>=4 key:8a` finds tracks rated four stars or
 more between 122 and 128 BPM in key 8A.
@@ -210,7 +210,6 @@ When scanning, OpenTunes also accepts the alternative names other tools
 write: `TEMPO` for BPM, `INITIALKEY` for key, and `publisher` or a
 differently capitalised `Label` atom for the label.
 
-- **Traktor import date** (`TRAKTOR_IMPORT_DATE`) is read, never written.
 - **Imported** (when the track entered the library) and the file's name and
   created/modified times are never stored in the file.
 - Once a track is in the library, OpenTunes keeps its own copy of the tags. A

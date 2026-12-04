@@ -34,7 +34,6 @@ const COLUMNS = [
   { id: 'rating', label: 'Rating', type: 'rating', width: 110 },
   { id: 'importedAt', label: 'Imported', type: 'date', width: 110 },
   { id: 'importDate', label: 'Import Date', type: 'date', width: 120 },
-  { id: 'traktorImportDate', label: 'Traktor Import Date', type: 'date', width: 180 },
   { id: 'comment', label: 'Comments', type: 'text', width: 200 },
   { id: 'label', label: 'Label', type: 'text', width: 140 },
   { id: 'url', label: 'URL', type: 'url', width: 200 },
@@ -213,13 +212,12 @@ const FILTER_FIELDS = {
   title: 'text', artist: 'text', album: 'text', key: 'text', filename: 'text',
   comment: 'text', label: 'text', url: 'text',
   bpm: 'number', rating: 'number', year: 'number', release: 'number',
-  imported: 'date', created: 'date', modified: 'date', importdate: 'date', traktor: 'date',
+  imported: 'date', created: 'date', modified: 'date', importdate: 'date',
 };
 
 // filter field -> track property for the ISO date-prefix filters
 const DATE_FILTER_PROPS = {
   imported: 'importedAt', created: 'fileCreatedAt', modified: 'fileModifiedAt', importdate: 'importDate',
-  traktor: 'traktorImportDate',
 };
 
 function parseQuery(query) {
