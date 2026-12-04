@@ -152,7 +152,7 @@ add `--lan`.
 | Show / hide columns | Right-click the table header |
 | Reorder / resize columns | Drag a header / drag its right edge |
 | Remove a folder | Hover it in the sidebar and click ×; the files on disk are not touched |
-| Light / dark mode | Button at the top right. Desktop follows the OS by default, the web app starts dark |
+| Light / dark mode | Button at the top right. Starts dark |
 
 ### Keyboard shortcuts
 

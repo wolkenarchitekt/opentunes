@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, nativeTheme, protocol, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, protocol, shell } = require('electron');
 const path = require('path');
 const fsp = require('fs/promises');
 const { Library } = require('./lib/library');
@@ -66,7 +66,7 @@ function createWindow() {
     minWidth: 860,
     minHeight: 520,
     // Shown before the page paints; matches the dark theme's --bg.
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#121212' : '#ffffff',
+    backgroundColor: '#121212',
     title: 'OpenTunes',
     icon: path.join(__dirname, 'renderer', 'assets', 'icon.png'),
     webPreferences: {

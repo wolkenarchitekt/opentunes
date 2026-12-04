@@ -61,14 +61,12 @@ const audio = new Audio();
 
 /* ---------- Theme (light / dark) ---------- */
 
-const systemDark = window.matchMedia('(prefers-color-scheme: dark)');
-
 function currentTheme() {
   return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
 }
 
 // save=false applies a theme without making it an explicit choice, so the
-// default (OS setting on desktop, dark on the web) stays until the toggle is used.
+// default (dark) stays until the toggle is used.
 function setTheme(theme, { save = true } = {}) {
   document.documentElement.dataset.theme = theme;
   if (save) localStorage.setItem(THEME_KEY, theme);
@@ -1358,12 +1356,6 @@ function wireEvents() {
   window.addEventListener('blur', closeColumnsMenu);
 
   $('btn-theme').addEventListener('click', () => setTheme(currentTheme() === 'dark' ? 'light' : 'dark'));
-  // The desktop app follows OS light/dark changes until the user picks a
-  // theme explicitly. The web version defaults to dark instead (prepaint.js).
-  systemDark.addEventListener('change', (e) => {
-    if (window.api.isWeb || localStorage.getItem(THEME_KEY)) return;
-    setTheme(e.matches ? 'dark' : 'light', { save: false });
-  });
   setTheme(currentTheme(), { save: false }); // sync the toggle's tooltip
 
   $('btn-sidebar').addEventListener('click', () => setSidebarHidden(!sidebarHidden()));
