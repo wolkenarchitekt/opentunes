@@ -2,8 +2,9 @@
 # All dependencies are pure JS, so no build toolchain is needed.
 FROM node:24-alpine
 
-# Small init so Ctrl-C / docker stop is forwarded to Node cleanly.
-RUN apk add --no-cache tini
+# tini: small init so Ctrl-C / docker stop is forwarded to Node cleanly.
+# ffmpeg: decodes tracks to pre-generate their waveforms after each scan.
+RUN apk add --no-cache tini ffmpeg
 
 WORKDIR /app
 
