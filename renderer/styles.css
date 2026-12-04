@@ -973,6 +973,14 @@ body.col-resizing * {
 #edit-form input:focus,
 #edit-form textarea:focus { border-color: var(--accent); }
 
+/* Release year and BPM: plain fields, without the up/down spinner arrows. */
+#edit-form input[type="number"] { appearance: textfield; }
+#edit-form input[type="number"]::-webkit-inner-spin-button,
+#edit-form input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
 .form-row { display: flex; gap: 10px; }
 
 /* Album art beside Title / Artist / Album */
