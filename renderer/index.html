@@ -44,18 +44,44 @@
         <nav>
           <button id="nav-all" class="nav-item active">All Tracks</button>
         </nav>
-        <div class="sidebar-section">
-          <button id="btn-add-folder" class="sidebar-btn">+ Add Folder</button>
-          <button id="btn-rescan" class="sidebar-btn">&#8635; Rescan</button>
+        <!-- Folder tree: top-level folders are added here; a folder's tracks
+             are imported (and cached) when it is selected. -->
+        <div id="folders">
+          <div class="sidebar-heading">
+            <span>Folders</span>
+            <button id="btn-rescan" class="heading-btn" title="Rescan imported folders">
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M13.5 8A5.5 5.5 0 1 1 11.9 4.1"/><path d="M12.5 1.5v3h-3"/>
+              </svg>
+            </button>
+            <button id="btn-add-folder" class="heading-btn" title="Add music folder">
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
+                <path d="M8 2.5v11M2.5 8h11"/>
+              </svg>
+            </button>
+          </div>
+          <div id="folder-tree" role="tree" aria-label="Folders"></div>
         </div>
-        <div id="folder-list" class="sidebar-section"></div>
         <div id="sidebar-footer">
           <span id="track-count"></span>
-          <span id="scan-status"></span>
+          <span id="import-status" class="status"></span>
+          <span id="cache-status" class="status" title="Caching waveforms and cover art"></span>
         </div>
       </aside>
 
       <main id="main">
+        <div id="view-header">
+          <div id="view-heading">
+            <h1 id="view-title">All Tracks</h1>
+            <span id="view-path"></span>
+          </div>
+          <!-- Import in progress (spinner), or why the folder couldn't be imported -->
+          <span id="view-status" class="hidden"><span class="spinner"></span><span id="view-status-text"></span></span>
+          <label id="subfolders-toggle" class="hidden" title="Also show (and import) the tracks in subfolders">
+            <input id="chk-subfolders" type="checkbox" /> Include subfolders
+          </label>
+          <span id="view-count"></span>
+        </div>
         <div id="table-container">
           <table id="tracks">
             <!-- Right-click opens #columns-menu to show/hide columns -->
@@ -63,7 +89,7 @@
             <tbody id="track-rows"></tbody>
           </table>
           <div id="empty-state" class="hidden">
-            <p>Your library is empty.</p>
+            <p id="empty-text">Your library is empty.</p>
             <button id="btn-add-folder-empty" class="accent-btn">Add a music folder</button>
           </div>
         </div>

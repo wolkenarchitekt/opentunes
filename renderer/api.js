@@ -11,10 +11,15 @@ if (!window.api) {
   });
 
   const scanHandlers = [];
+  const updateHandlers = [];
   const events = new EventSource('/api/events');
   events.addEventListener('scan', (e) => {
     const progress = JSON.parse(e.data);
     for (const cb of scanHandlers) cb(progress);
+  });
+  events.addEventListener('library', (e) => {
+    const update = JSON.parse(e.data);
+    for (const cb of updateHandlers) cb(update);
   });
 
   const audioUrl = (path) => '/api/audio?path=' + encodeURIComponent(path);
@@ -49,6 +54,9 @@ if (!window.api) {
       }
       return result;
     },
+    listDir: (dir) => json('/api/dirs?path=' + encodeURIComponent(dir)),
+    importDir: (dir, recursive) =>
+      json('/api/import', { method: 'POST', ...jsonBody({ path: dir, recursive: Boolean(recursive) }) }),
     rescan: () => json('/api/rescan', { method: 'POST' }),
     saveTags: async (path, tags) => {
       if (tags.cover) tags = { ...tags, cover: { data: await toBase64(tags.cover.data) } };
@@ -66,9 +74,10 @@ if (!window.api) {
     },
     saveWaveform: (path, peaks) => json('/api/waveform', { method: 'PUT', ...jsonBody({ path, peaks }) }),
     audioUrl,
-    // version only busts the browser cache after the art changed; it is ignored.
+    // version: changes when the cached image does, so the browser cache can't serve a stale one.
     coverUrl: (path, version) =>
       '/api/cover?path=' + encodeURIComponent(path) + (version ? '&v=' + encodeURIComponent(version) : ''),
     onScanProgress: (cb) => scanHandlers.push(cb),
+    onLibraryUpdate: (cb) => updateHandlers.push(cb),
   };
 }

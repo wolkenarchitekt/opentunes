@@ -18,6 +18,11 @@ own machine or a Docker container, with the same interface in both.
   comments, a URL, your own import date, when the track entered the
   library, and the file's name, creation and modification times. Every one
   of them can be a column.
+- **Browse your folders as a tree.** Your music folders appear as a tree in
+  the sidebar. Selecting a folder shows its tracks (tick *Include
+  subfolders* for everything below it) and imports them on the spot, so even
+  a large collection opens right away. *All Tracks* lists everything
+  imported so far.
 - **Sort and filter on all of it.** Click a column header to sort. Type
   queries like `bpm:122-128 key:8a rating:>=4 imported:2026` into the
   search field to narrow the list down (see [Search](#search)).
@@ -33,7 +38,7 @@ own machine or a Docker container, with the same interface in both.
   editor, or remove the embedded one.
 - **A SoundCloud-style player.** Each track gets a waveform; click anywhere
   in it to jump to that position. Waveforms are computed once, in the
-  background after each scan, and cached.
+  background after a folder is imported, and cached.
 
 | Search with filters | Tag editor with album art | Choose columns |
 |---|---|---|
@@ -83,9 +88,10 @@ sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
 
 `npm run start:no-sandbox` starts without the sandbox instead.
 
-Click **+ Add Folder** and pick your music folder. OpenTunes scans it
-recursively and remembers it; **↻ Rescan** picks up files you've added or
-removed since.
+Click **+** next to *Folders* in the sidebar and pick your music folder. It
+appears in the folder tree, and selecting a folder or any of its subfolders
+imports its tracks. Selecting it again picks up files added, changed or
+removed since; **↻** does that for every folder you have opened.
 
 ### Web app
 
@@ -93,7 +99,7 @@ removed since.
 npm run web
 ```
 
-Then open <http://localhost:8321>. **+ Add Folder** asks for a folder path on
+Then open <http://localhost:8321>. **+** next to *Folders* asks for a folder path on
 the machine running the server. Audio is streamed as-is, with range requests,
 so seeking is instant.
 
@@ -101,7 +107,7 @@ so seeking is instant.
 |---|---|---|
 | `PORT` | `8321` | HTTP port |
 | `HOST` | `127.0.0.1` | Interface to listen on; `0.0.0.0` makes it reachable from other devices |
-| `OPENTUNES_DATA_DIR` | `~/.config/OpenTunes` | Where the library and waveform cache are kept |
+| `OPENTUNES_DATA_DIR` | `~/.config/OpenTunes` | Where the library and the waveform and cover caches are kept |
 
 On Linux the default data directory is the same one the desktop app uses, so
 both share one library.
@@ -131,7 +137,8 @@ from other devices, with the caveat above.
 Then add `/music` as a folder in the UI. With the music mounted read-only
 (`:ro`), tag edits are kept in the library but can't be written to the files;
 drop `:ro` if you want them written. The image includes ffmpeg, which computes
-the waveforms after each scan and caches them in `/data`.
+the waveforms in the background as folders are imported and caches them in
+`/data`.
 
 ### Task runner
 
@@ -145,14 +152,16 @@ add `--lan`.
 
 | Action | How |
 |---|---|
-| Play a track | Double-click it, or select it and press Enter |
+| Browse folders | Click a folder in the sidebar to show (and import) its tracks; click its arrow or double-click it to open it |
+| Include subfolders | Tick *Include subfolders* above the table to also show the tracks below the selected folder |
+| Play a track | Double-click it, or select it and press Enter. Next / previous follow the list it was started from |
 | Seek | Click in the waveform, or press ← / → for 5 seconds back / forward |
 | Rate | Click a star in the Rating column; click the same star again to clear it |
 | Edit tags and album art | Right-click a track |
 | Sort | Click a column header; click again to reverse |
 | Show / hide columns | Right-click the table header |
 | Reorder / resize columns | Drag a header / drag its right edge |
-| Remove a folder | Hover it in the sidebar and click ×; the files on disk are not touched |
+| Remove a folder | Hover a top-level folder in the sidebar and click ×; the files on disk are not touched |
 | Light / dark mode | Button at the top right. Starts dark |
 
 ### Keyboard shortcuts
@@ -171,7 +180,8 @@ add `--lan`.
 | Media keys | Previous / next track |
 
 OpenTunes remembers the last track and its position, the sort order, the
-column layout, shuffle, volume, theme and whether the sidebar is hidden.
+column layout, shuffle, volume, theme, whether the sidebar is hidden, and
+which folders are open and selected.
 
 ### Search
 
@@ -192,7 +202,8 @@ more between 122 and 128 BPM in key 8A.
 
 OpenTunes keeps its library in `library.json` in its data directory (desktop
 app on Linux: `~/.config/OpenTunes`; web app: `OPENTUNES_DATA_DIR`), with
-cached waveforms in `waveforms/` next to it. When you save in the tag editor,
+cached waveforms in `waveforms/` and cover art in `covers/` next to it. When
+you save in the tag editor,
 the values go into the library and into the file:
 
 | Field | MP3 (ID3v2) | FLAC, Ogg, Opus | M4A / MP4 |
@@ -206,20 +217,20 @@ the values go into the library and into the file:
 | Library import date | `TXXX:IMPORT_DATE` | `IMPORT_DATE` | library only |
 | Album art | front cover (`APIC`) | FLAC: `PICTURE` block; Ogg, Opus: `METADATA_BLOCK_PICTURE` | `covr` |
 
-When scanning, OpenTunes also accepts the alternative names other tools
+When reading tags, OpenTunes also accepts the alternative names other tools
 write: `TEMPO` for BPM, `INITIALKEY` for key, and `publisher` or a
 differently capitalised `Label` atom for the label.
 
 - **Imported** (when the track entered the library) and the file's name and
   created/modified times are never stored in the file.
-- Once a track is in the library, OpenTunes keeps its own copy of the tags. A
-  rescan adds new files and drops missing ones but does not re-read tracks it
-  already knows, so edits made in other taggers afterwards don't show up
-  until the folder is removed and added again.
+- OpenTunes keeps its own copy of the tags in the library. When a folder is
+  imported again (by selecting it, or with ↻), files changed since, for
+  example by another tagger, are read again. Values marked *library only*
+  above are kept if the file has none, and so is the Imported date.
 
 ### Supported formats
 
-Scanned and taggable: `.mp3` `.flac` `.m4a` `.mp4` `.aac` `.ogg` `.opus`
+Imported and taggable: `.mp3` `.flac` `.m4a` `.mp4` `.aac` `.ogg` `.opus`
 `.wav` `.wma` `.aiff` `.aif`. Playback uses Chromium's decoders: MP3, FLAC,
 AAC/M4A/MP4, Ogg Vorbis, Opus and WAV play. WMA and AIFF are listed but don't
 play.
@@ -231,7 +242,7 @@ play.
 | `main.js`, `preload.js` | Electron main process: IPC, the `cover://` protocol for album art, `window.api` for the page |
 | `decoder-preload.js` | Hidden window that decodes waveforms with Electron's built-in decoder when ffmpeg isn't installed |
 | `renderer/` | The UI shared by both variants (`index.html`, `renderer.js`, `styles.css`); `api.js` provides `window.api` over HTTP in the browser |
-| `lib/library.js` | Shared engine: folder scanning, tag reading and writing, `library.json`, waveform cache |
+| `lib/library.js` | Shared engine: folder browsing and importing, tag reading and writing, `library.json`, waveform and cover caches |
 | `web/server.js` | Express server for the web app: REST API, audio streaming, cover art |
 | `Dockerfile`, `Argcfile.sh` | Container image and task runner |
 

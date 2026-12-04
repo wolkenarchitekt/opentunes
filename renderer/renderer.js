@@ -4,8 +4,14 @@
 
 const state = {
   tracks: [],
-  folders: [],
+  byPath: new Map(), // path -> track, same tracks as `tracks`
+  folders: [], // top-level folders: the roots of the folder tree
+  folder: null, // folder shown in the table; null = All Tracks
+  recursive: false, // the folder view also shows its subfolders' tracks
+  importing: new Set(), // scopeKey()s of imports this window is waiting for
+  importErrors: new Map(), // scopeKey() -> message of a failed import
   view: [], // filtered + sorted tracks currently shown
+  queue: { key: null, paths: [] }, // play order: the view playback started from (see queueFromView)
   sort: { column: 'artist', dir: 1 },
   visibleColumns: null, // Set of column ids
   columnOrder: null, // array of all column ids in display order
@@ -54,6 +60,7 @@ const THEME_KEY = 'theme.v1'; // also read by prepaint.js before first paint
 const SIDEBAR_KEY = 'sidebarHidden.v1'; // '1' = hidden; also read by prepaint.js
 const SORT_KEY = 'sort.v1';
 const NOW_PLAYING_KEY = 'nowPlaying.v1'; // { path, time } of the current track
+const TREE_KEY = 'folderTree.v1'; // { expanded: [paths], folder, recursive }
 
 const $ = (id) => document.getElementById(id);
 const audio = new Audio();
@@ -502,13 +509,16 @@ function renderRows() {
         case 'cover': {
           const box = document.createElement('span');
           box.className = 'cover-box';
-          const img = document.createElement('img');
-          img.loading = 'lazy';
-          img.alt = '';
-          // Tracks without embedded art 404; drop the img so the ♪ placeholder shows.
-          img.addEventListener('error', () => img.remove());
-          img.src = coverSrc(track);
-          box.appendChild(img);
+          // Tracks the cover cache knows have no art just show the ♪
+          // placeholder. Others 404 if they have none; the img is dropped then.
+          if (!track.art || track.art.file) {
+            const img = document.createElement('img');
+            img.loading = 'lazy';
+            img.alt = '';
+            img.addEventListener('error', () => img.remove());
+            img.src = coverSrc(track);
+            box.appendChild(img);
+          }
           td.appendChild(box);
           break;
         }
@@ -553,32 +563,54 @@ function renderRows() {
     fragment.appendChild(tr);
   }
   tbody.appendChild(fragment);
-  $('empty-state').classList.toggle('hidden', state.tracks.length > 0);
+  renderEmptyState();
+}
+
+// A message in place of the table: the library is empty, or the selected
+// folder has no tracks (still importing, unreadable, or no audio files).
+function renderEmptyState() {
+  let text = null;
+  if (!state.folders.length && !state.tracks.length) {
+    text = 'Your library is empty.';
+  } else if (!state.folder && !state.tracks.length) {
+    text = 'Select a folder on the left to import its tracks.';
+  } else if (state.folder && !state.view.length && !$('search').value.trim()) {
+    const key = scopeKey(state.folder, state.recursive);
+    if (state.importing.has(key)) text = 'Importing…';
+    else if (state.importErrors.has(key)) text = state.importErrors.get(key);
+    else if (state.recursive) text = 'No audio files in this folder or its subfolders.';
+    else if (hasSubfolders(state.folder)) text = 'No audio files directly in this folder. Turn on "Include subfolders" to see the tracks below it.';
+    else text = 'No audio files in this folder.';
+  }
+  $('empty-state').classList.toggle('hidden', text === null);
+  if (text !== null) $('empty-text').textContent = text;
+  $('btn-add-folder-empty').classList.toggle('hidden', state.folders.length > 0);
+}
+
+// Title, path and track count of what the table shows, the subfolders
+// toggle, and whether that folder is being imported.
+function renderViewHeader() {
+  const folder = state.folder;
+  $('view-title').textContent = folder ? folderName(folder) : 'All Tracks';
+  $('view-path').textContent = folder || '';
+  $('view-path').title = folder || '';
+  $('subfolders-toggle').classList.toggle('hidden', !folder);
+  $('chk-subfolders').checked = state.recursive;
+  const key = folder && scopeKey(folder, state.recursive);
+  const importing = Boolean(key) && state.importing.has(key);
+  const error = key ? state.importErrors.get(key) : null;
+  const status = $('view-status');
+  status.classList.toggle('hidden', !importing && !error);
+  status.classList.toggle('error', !importing && Boolean(error));
+  $('view-status-text').textContent = importing ? 'Importing…' : error || '';
+  status.title = importing ? '' : error || '';
+  const n = state.view.length;
+  $('view-count').textContent = n === 1 ? '1 track' : `${n} tracks`;
 }
 
 function renderSidebar() {
   const n = state.tracks.length;
-  $('track-count').textContent = n === 1 ? '1 track' : `${n} tracks`;
-  const list = $('folder-list');
-  list.innerHTML = '';
-  for (const folder of state.folders) {
-    const div = document.createElement('div');
-    div.className = 'folder-entry';
-    const name = document.createElement('span');
-    name.className = 'folder-name';
-    name.title = folder;
-    name.textContent = folderName(folder);
-    // × button, shown on hover: removes the folder from the library.
-    const remove = document.createElement('button');
-    remove.className = 'folder-remove';
-    remove.title = 'Remove folder from library';
-    remove.setAttribute('aria-label', `Remove ${folderName(folder)} from library`);
-    remove.innerHTML =
-      '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8m0-8-8 8"/></svg>';
-    remove.addEventListener('click', () => removeFolder(folder));
-    div.append(name, remove);
-    list.appendChild(div);
-  }
+  $('track-count').textContent = n === 1 ? '1 track in library' : `${n} tracks in library`;
 }
 
 function folderName(folder) {
@@ -587,12 +619,274 @@ function folderName(folder) {
 
 function render() {
   const predicates = parseQuery($('search').value);
-  state.view = state.tracks.filter((t) => predicates.every((p) => p(t)));
+  state.view = state.tracks.filter((t) => inViewFolder(t.path) && predicates.every((p) => p(t)));
   state.view.sort(compareTracks);
+  // While the list playback started from is shown, the queue follows it
+  // (re-sorting, edits, newly imported tracks).
+  if (state.queue.key === viewKey()) state.queue.paths = state.view.map((t) => t.path);
   renderHeader();
   renderRows();
+  renderViewHeader();
   renderSidebar();
   renderNowPlaying();
+}
+
+// Coalesces re-renders while an import streams in tracks.
+let renderTimer = null;
+function scheduleRender() {
+  if (!renderTimer) {
+    renderTimer = setTimeout(() => {
+      renderTimer = null;
+      render();
+    }, 300);
+  }
+}
+
+/* ---------- Folder tree ---------- */
+
+// The sidebar tree starts at the library's top-level folders. Subfolders are
+// listed when a folder is first expanded; selecting a folder shows its tracks
+// and imports it (new, changed and deleted files), which also queues caching
+// of its waveforms and cover art.
+const tree = {
+  children: new Map(), // folder -> [{ name, path, hasChildren }]
+  loading: new Set(), // folders whose listing is in flight
+  errors: new Map(), // folder -> why it couldn't be listed
+  expanded: new Set(),
+};
+
+const CHEVRON_SVG =
+  '<svg viewBox="0 0 16 16" width="10" height="10" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const REMOVE_SVG =
+  '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8m0-8-8 8"/></svg>';
+
+// Returns whether a saved tree state was found.
+function loadTreeState() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(TREE_KEY));
+    if (saved && typeof saved === 'object') {
+      if (Array.isArray(saved.expanded)) {
+        tree.expanded = new Set(saved.expanded.filter((p) => typeof p === 'string'));
+      }
+      if (typeof saved.folder === 'string') state.folder = saved.folder;
+      state.recursive = saved.recursive === true;
+      return true;
+    }
+  } catch {}
+  return false;
+}
+
+function saveTreeState() {
+  localStorage.setItem(
+    TREE_KEY,
+    JSON.stringify({ expanded: [...tree.expanded], folder: state.folder, recursive: state.recursive })
+  );
+}
+
+// Parent folder of a path, in the library's path format ("/a/b/c.mp3" -> "/a/b").
+function dirOf(p) {
+  const i = Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\'));
+  if (i < 0) return '';
+  const dir = p.slice(0, i);
+  // A filesystem root keeps its separator: "/" or "C:\\".
+  return dir === '' || /^[A-Za-z]:$/.test(dir) ? p.slice(0, i + 1) : dir;
+}
+
+function isWithinFolder(p, folder) {
+  return p === folder || isInFolder(p, folder);
+}
+
+// The top-level folder a path is in (the innermost, if they nest), or null.
+function rootOf(p) {
+  let best = null;
+  for (const f of state.folders) {
+    if (isWithinFolder(p, f) && (!best || f.length > best.length)) best = f;
+  }
+  return best;
+}
+
+// Identifies an import: a folder, with or without its subfolders.
+function scopeKey(folder, recursive) {
+  return `${recursive ? 'r' : 'd'}:${folder}`;
+}
+
+// From the folder's own listing, or else its entry in the parent's; false
+// if neither was listed yet.
+function hasSubfolders(folder) {
+  const children = tree.children.get(folder);
+  if (children) return children.length > 0;
+  const siblings = tree.children.get(dirOf(folder)) || [];
+  const entry = siblings.find((e) => e.path === folder);
+  return Boolean(entry && entry.hasChildren);
+}
+
+// Whether a track belongs in the table's current folder view.
+function inViewFolder(trackPath) {
+  if (!state.folder) return true;
+  return state.recursive ? isInFolder(trackPath, state.folder) : dirOf(trackPath) === state.folder;
+}
+
+function renderTree() {
+  const container = $('folder-tree');
+  const scrollTop = container.scrollTop;
+  const fragment = document.createDocumentFragment();
+  const addRows = (entries, depth) => {
+    for (const entry of entries) {
+      fragment.appendChild(treeRow(entry, depth));
+      const children = tree.children.get(entry.path);
+      if (children && tree.expanded.has(entry.path)) addRows(children, depth + 1);
+    }
+  };
+  addRows(state.folders.map((f) => ({ name: folderName(f), path: f, hasChildren: true, root: true })), 0);
+  container.replaceChildren(fragment);
+  container.scrollTop = scrollTop;
+  $('nav-all').classList.toggle('active', state.folder === null);
+}
+
+function treeRow(entry, depth) {
+  const row = document.createElement('div');
+  row.className = 'tree-row';
+  row.dataset.path = entry.path;
+  row.style.paddingLeft = `${2 + depth * 14}px`;
+  row.setAttribute('role', 'treeitem');
+  row.setAttribute('aria-level', String(depth + 1));
+  const children = tree.children.get(entry.path);
+  const expandable = children ? children.length > 0 : entry.hasChildren;
+  const open = expandable && tree.expanded.has(entry.path);
+  const selected = state.folder === entry.path;
+  const error = tree.errors.get(entry.path);
+  row.classList.toggle('root', Boolean(entry.root));
+  row.classList.toggle('selected', selected);
+  row.classList.toggle('error', Boolean(error));
+  row.setAttribute('aria-selected', String(selected));
+  if (expandable) row.setAttribute('aria-expanded', String(open));
+  row.title = error ? `${entry.path}\n${error}` : entry.path;
+
+  const toggle = document.createElement('span');
+  toggle.className = 'tree-toggle';
+  if (tree.loading.has(entry.path) && !children) {
+    toggle.innerHTML = '<span class="spinner"></span>';
+  } else {
+    toggle.innerHTML = CHEVRON_SVG;
+    toggle.classList.toggle('open', open);
+    toggle.classList.toggle('leaf', !expandable);
+  }
+  const name = document.createElement('span');
+  name.className = 'tree-name';
+  name.textContent = entry.name;
+  row.append(toggle, name);
+  if (entry.root) {
+    // × button, shown on hover: removes the folder from the library.
+    const remove = document.createElement('button');
+    remove.className = 'folder-remove';
+    remove.title = 'Remove folder from library';
+    remove.setAttribute('aria-label', `Remove ${entry.name} from library`);
+    remove.innerHTML = REMOVE_SVG;
+    row.appendChild(remove);
+  }
+  return row;
+}
+
+// Lists a folder's subfolders. A listing already shown stays up while it is
+// refreshed (force), so the tree doesn't flicker.
+async function loadChildren(folder, { force = false } = {}) {
+  if (tree.loading.has(folder) || (tree.children.has(folder) && !force)) return;
+  tree.loading.add(folder);
+  renderTree();
+  let result;
+  try {
+    result = await window.api.listDir(folder);
+  } catch (err) {
+    result = { ok: false, error: String((err && err.message) || err) };
+  }
+  tree.loading.delete(folder);
+  if (result && result.ok) {
+    tree.children.set(folder, result.dirs);
+    tree.errors.delete(folder);
+  } else {
+    // Collapse it, so expanding again retries.
+    tree.children.delete(folder);
+    tree.errors.set(folder, (result && result.error) || 'Cannot read folder');
+    tree.expanded.delete(folder);
+    saveTreeState();
+  }
+  renderTree();
+  if (state.folder === folder) renderEmptyState(); // its hint depends on the subfolders
+}
+
+function toggleFolder(folder) {
+  if (tree.expanded.has(folder)) {
+    tree.expanded.delete(folder);
+  } else {
+    tree.expanded.add(folder);
+    tree.errors.delete(folder);
+    loadChildren(folder, { force: true }); // re-list: folders may have changed on disk
+  }
+  saveTreeState();
+  renderTree();
+}
+
+// Shows a folder's tracks (null: All Tracks) and imports the folder.
+// Tracks imported before show right away, new ones stream in.
+function selectFolder(folder) {
+  const changed = state.folder !== folder;
+  state.folder = folder;
+  saveTreeState();
+  renderTree();
+  if (changed) $('table-container').scrollTop = 0;
+  render();
+  if (folder) importFolder(folder);
+}
+
+async function importFolder(folder, recursive = state.recursive) {
+  const key = scopeKey(folder, recursive);
+  if (state.importing.has(key)) return;
+  state.importing.add(key);
+  state.importErrors.delete(key);
+  renderViewHeader();
+  renderEmptyState();
+  let result;
+  try {
+    result = await window.api.importDir(folder, recursive);
+  } catch (err) {
+    result = { ok: false, error: String((err && err.message) || err) };
+  }
+  state.importing.delete(key);
+  if (result && result.ok) mergeTracks(result.tracks, result.removed);
+  else state.importErrors.set(key, (result && result.error) || 'Import failed');
+  render();
+}
+
+function setRecursive(on) {
+  state.recursive = on;
+  saveTreeState();
+  render();
+  if (state.folder) importFolder(state.folder);
+}
+
+// Opens the tree down to a folder and selects it (after adding a folder).
+async function revealFolder(folder) {
+  const root = rootOf(folder);
+  if (!root) return;
+  const chain = [folder];
+  for (let p = folder; p !== root; ) {
+    const parent = dirOf(p);
+    if (!parent || parent === p) break;
+    chain.unshift(parent);
+    p = parent;
+  }
+  for (const p of chain) tree.expanded.add(p);
+  selectFolder(folder);
+  await Promise.all(chain.map((p) => loadChildren(p)));
+  const row = $('folder-tree').querySelector(`[data-path="${CSS.escape(folder)}"]`);
+  if (row) row.scrollIntoView({ block: 'nearest' });
+}
+
+// Applies tracks that were imported, changed or removed.
+function mergeTracks(upserted = [], removed = []) {
+  for (const p of removed) state.byPath.delete(p);
+  for (const t of upserted) state.byPath.set(t.path, t);
+  state.tracks = [...state.byPath.values()];
 }
 
 // Updates selection/playing classes without rebuilding the table, so the row
@@ -637,14 +931,35 @@ function moveSelection(offset) {
 /* ---------- Playback ---------- */
 
 function trackByPath(path) {
-  return state.tracks.find((t) => t.path === path) || null;
+  return state.byPath.get(path) || null;
+}
+
+/* Play queue: next/previous follow the list playback was started from, so
+   browsing other folders meanwhile doesn't change what plays next. */
+
+// Identifies a list: folder (with/without subfolders) and search.
+function viewKey() {
+  return JSON.stringify([state.folder, Boolean(state.folder) && state.recursive, $('search').value.trim().toLowerCase()]);
+}
+
+function queueFromView() {
+  state.queue = { key: viewKey(), paths: state.view.map((t) => t.path) };
+}
+
+// Plays a track picked in the table; its list becomes the queue.
+function playFromView(path) {
+  queueFromView();
+  playTrack(path);
 }
 
 // Cover art URL of a track. The file's modification time is part of it, so
 // art that changed (edited here, or by another tagger and rescanned) isn't
 // served from the image cache.
+// The cover URL changes whenever the picture may have: with the cached
+// image's name (a hash of it) once the cover cache knows it, else with the
+// file's modification time.
 function coverSrc(track) {
-  return window.api.coverUrl(track.path, track.fileModifiedAt);
+  return window.api.coverUrl(track.path, (track.art && track.art.file) || track.fileModifiedAt);
 }
 
 // Swaps the player-bar artwork; on a 404 (no embedded art) the img is
@@ -724,6 +1039,7 @@ function restoreNowPlaying() {
     saved = JSON.parse(localStorage.getItem(NOW_PLAYING_KEY));
   } catch {}
   if (!saved || typeof saved.path !== 'string' || !trackByPath(saved.path)) return;
+  queueFromView();
   playTrack(saved.path, { autoplay: false, startAt: Number(saved.time) || 0 });
   const row = [...$('track-rows').children].find((tr) => tr.dataset.path === saved.path);
   if (row) row.scrollIntoView({ block: 'center' });
@@ -879,25 +1195,30 @@ function prefetchNextTrack() {
   fetch(window.api.audioUrl(next.path)).then((r) => r.arrayBuffer()).catch(() => {});
 }
 
-// The track "next" would play: a random not-yet-played one from the current
-// view in shuffle mode (starting a new round once all were played), else the
-// following row. The shuffle pick is cached so prefetch and play agree.
+// Queue paths still in the library (tracks can leave while queued).
+function queuePaths() {
+  return state.queue.paths.filter((p) => state.byPath.has(p));
+}
+
+// The track "next" would play: a random not-yet-played one from the queue
+// in shuffle mode (starting a new round once all were played), else the
+// following one. The shuffle pick is cached so prefetch and play agree.
 function upcomingTrack() {
+  const paths = queuePaths();
   if (!state.shuffle) {
-    const index = state.view.findIndex((t) => t.path === state.playingPath);
-    return index === -1 ? null : state.view[index + 1] || null;
+    const index = paths.indexOf(state.playingPath);
+    return index === -1 ? null : trackByPath(paths[index + 1]);
   }
-  const cached = state.shuffleNext && state.view.find((t) => t.path === state.shuffleNext);
-  if (cached) return cached;
-  let candidates = state.view.filter((t) => t.path !== state.playingPath && !state.shufflePlayed.has(t.path));
+  if (state.shuffleNext && paths.includes(state.shuffleNext)) return trackByPath(state.shuffleNext);
+  const others = paths.filter((p) => p !== state.playingPath);
+  let candidates = others.filter((p) => !state.shufflePlayed.has(p));
   if (!candidates.length) {
     state.shufflePlayed = new Set(state.playingPath ? [state.playingPath] : []);
-    candidates = state.view.filter((t) => t.path !== state.playingPath);
+    candidates = others;
   }
   if (!candidates.length) return null;
-  const pick = candidates[Math.floor(Math.random() * candidates.length)];
-  state.shuffleNext = pick.path;
-  return pick;
+  state.shuffleNext = candidates[Math.floor(Math.random() * candidates.length)];
+  return trackByPath(state.shuffleNext);
 }
 
 function setShuffle(on) {
@@ -911,7 +1232,7 @@ function setShuffle(on) {
 }
 
 function stepTrack(offset) {
-  if (!state.playingPath || !state.view.length) return;
+  if (!state.playingPath) return;
   if (state.shuffle) {
     if (offset > 0) {
       const next = upcomingTrack();
@@ -925,15 +1246,18 @@ function stepTrack(offset) {
     }
     return;
   }
-  const index = state.view.findIndex((t) => t.path === state.playingPath);
+  const paths = queuePaths();
+  const index = paths.indexOf(state.playingPath);
   const next = index === -1 ? 0 : index + offset;
-  if (next < 0 || next >= state.view.length) return;
-  playTrack(state.view[next].path);
+  if (next < 0 || next >= paths.length) return;
+  playTrack(paths[next]);
 }
 
 function togglePlay() {
   if (!audio.src) {
-    if (state.view.length) playTrack((state.selectedPath && trackByPath(state.selectedPath)) ? state.selectedPath : state.view[0].path);
+    if (!state.view.length) return;
+    const selected = state.view.some((t) => t.path === state.selectedPath);
+    playFromView(selected ? state.selectedPath : state.view[0].path);
     return;
   }
   if (audio.paused) audio.play().catch(() => {});
@@ -1234,8 +1558,7 @@ async function submitEdit(event) {
     showEditWarning(result.error);
     return;
   }
-  const index = state.tracks.findIndex((t) => t.path === state.editingPath);
-  if (index !== -1) state.tracks[index] = result.track;
+  mergeTracks([result.track]);
   if (result.warning) {
     showEditWarning(result.warning);
     render();
@@ -1259,8 +1582,7 @@ async function setRating(path, rating) {
   const newRating = track.rating === rating ? null : rating; // click current rating to clear
   const result = await window.api.saveTags(path, { rating: newRating });
   if (result.ok) {
-    const index = state.tracks.findIndex((t) => t.path === path);
-    if (index !== -1) state.tracks[index] = result.track;
+    mergeTracks([result.track]);
     render();
   }
 }
@@ -1268,30 +1590,50 @@ async function setRating(path, rating) {
 /* ---------- Library actions ---------- */
 
 function applyLibrary(lib) {
+  state.byPath = new Map(lib.tracks.map((t) => [t.path, t]));
   state.tracks = lib.tracks;
   state.folders = lib.folders;
+  // Forget tree state of folders no longer in the library.
+  if (state.folder && !rootOf(state.folder)) state.folder = null;
+  for (const p of tree.expanded) if (!rootOf(p)) tree.expanded.delete(p);
+  for (const p of tree.children.keys()) if (!rootOf(p)) tree.children.delete(p);
+  saveTreeState();
+  renderTree();
   render();
 }
 
+// Adds a top-level folder (or, if it's inside one, just goes there).
 async function addFolder() {
-  $('scan-status').textContent = '';
-  applyLibrary(await window.api.addFolder());
-  $('scan-status').textContent = '';
+  const lib = await window.api.addFolder();
+  applyLibrary(lib);
+  if (lib.added) revealFolder(lib.added);
 }
 
+// Re-imports every folder with tracks in the library (new, changed and
+// deleted files) and re-lists the open folders of the tree.
 async function rescan() {
-  applyLibrary(await window.api.rescan());
-  $('scan-status').textContent = '';
+  const btn = $('btn-rescan');
+  if (btn.disabled) return;
+  btn.disabled = true;
+  try {
+    applyLibrary(await window.api.rescan());
+    for (const p of tree.children.keys()) if (!tree.expanded.has(p)) tree.children.delete(p);
+    await Promise.all([...state.folders, ...tree.expanded].map((p) => loadChildren(p, { force: true })));
+    if (state.folder) importFolder(state.folder);
+  } finally {
+    btn.disabled = false;
+  }
 }
 
-// Same rule as Library.removeFolder (lib/library.js): a track goes when it's
-// inside the folder and no other library folder covers it.
+// True if the path is inside the folder (not the folder itself).
 function isInFolder(trackPath, folder) {
   const base = folder.replace(/[\\/]+$/, '');
   return trackPath.startsWith(base + '/') || trackPath.startsWith(base + '\\');
 }
 
 async function removeFolder(folder) {
+  // Same rule as Library.removeFolder (lib/library.js): a track goes when
+  // it's inside the folder and no other library folder covers it.
   const others = state.folders.filter((f) => f !== folder);
   const leaving = state.tracks.filter(
     (t) => isInFolder(t.path, folder) && !others.some((f) => isInFolder(t.path, f))
@@ -1322,6 +1664,24 @@ function wireEvents() {
   $('btn-add-folder-empty').addEventListener('click', addFolder);
   $('btn-rescan').addEventListener('click', rescan);
   $('search').addEventListener('input', render);
+
+  // Folder tree: click selects (and imports) a folder, the chevron or a
+  // double-click expands it, × removes a top-level folder.
+  $('nav-all').addEventListener('click', () => selectFolder(null));
+  const folderTree = $('folder-tree');
+  folderTree.addEventListener('click', (e) => {
+    const row = e.target.closest('.tree-row');
+    if (!row) return;
+    const folder = row.dataset.path;
+    if (e.target.closest('.folder-remove')) removeFolder(folder);
+    else if (e.target.closest('.tree-toggle')) toggleFolder(folder);
+    else selectFolder(folder);
+  });
+  folderTree.addEventListener('dblclick', (e) => {
+    const row = e.target.closest('.tree-row');
+    if (row && !e.target.closest('.tree-toggle, .folder-remove')) toggleFolder(row.dataset.path);
+  });
+  $('chk-subfolders').addEventListener('change', (e) => setRecursive(e.target.checked));
 
   // Column chooser: right-click the table header.
   $('tracks').tHead.addEventListener('contextmenu', (e) => {
@@ -1374,7 +1734,7 @@ function wireEvents() {
   tbody.addEventListener('dblclick', (e) => {
     if (e.target.closest('[data-star]')) return;
     const row = e.target.closest('tr');
-    if (row) playTrack(row.dataset.path);
+    if (row) playFromView(row.dataset.path);
   });
   tbody.addEventListener('contextmenu', (e) => {
     const row = e.target.closest('tr');
@@ -1442,8 +1802,11 @@ function wireEvents() {
   wireEditCover();
 
   document.addEventListener('keydown', (e) => {
-    // Typing in a text field (incl. the Comments textarea) must not trigger shortcuts.
-    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') {
+    // Typing in a text field (incl. the Comments textarea) must not trigger
+    // shortcuts. Checkboxes don't count: like buttons, Space on a focused one
+    // (e.g. "Include subfolders" after clicking it) plays/pauses.
+    const typing = e.target.tagName === 'TEXTAREA' || (e.target.tagName === 'INPUT' && e.target.type !== 'checkbox');
+    if (typing) {
       if (e.key === 'Escape' && !$('modal-backdrop').classList.contains('hidden')) closeEditModal();
       return;
     }
@@ -1468,7 +1831,7 @@ function wireEvents() {
       // e.g. Shuffle plays the selection instead of clicking Shuffle again.
       e.preventDefault();
       // Only a track that's visible in the (filtered) list.
-      if (state.view.some((t) => t.path === state.selectedPath)) playTrack(state.selectedPath);
+      if (state.view.some((t) => t.path === state.selectedPath)) playFromView(state.selectedPath);
     } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
       if (!state.playingPath || !isFinite(audio.duration)) return;
       e.preventDefault();
@@ -1488,13 +1851,20 @@ function wireEvents() {
     }
   });
 
+  // Progress of imports, and of the background caching that follows them.
   window.api.onScanProgress(({ phase, done, total }) => {
-    if (phase === 'waveforms') {
-      // Runs in the background after the scan; clear the status when done.
-      $('scan-status').textContent = done === total ? '' : `Waveforms… ${done}/${total}`;
-    } else {
-      $('scan-status').textContent = `Scanning… ${done}/${total}`;
-    }
+    const active = total > 0 && done < total;
+    if (phase === 'import') $('import-status').textContent = active ? `Importing… ${done}/${total}` : '';
+    if (phase === 'cache') $('cache-status').textContent = active ? `Caching… ${done}/${total}` : '';
+  });
+
+  // Tracks imported, changed or removed by an import (of this or, on the
+  // web, another window). Re-render only if the table shows them.
+  window.api.onLibraryUpdate(({ upserted = [], removed = [] }) => {
+    mergeTracks(upserted, removed);
+    const shown = (p) => inViewFolder(p);
+    if (upserted.some((t) => shown(t.path)) || removed.some(shown)) scheduleRender();
+    else renderSidebar();
   });
 }
 
@@ -1504,10 +1874,20 @@ async function init() {
   loadVisibleColumns();
   loadColumnLayout();
   loadSort();
+  const treeRestored = loadTreeState();
   wireEvents();
   drawWaveform();
   applyLibrary(await window.api.getLibrary());
   restoreNowPlaying();
+  if (!treeRestored && state.folders.length) {
+    // The folder tree is the default navigation: without a saved state, open
+    // it at the first top-level folder rather than on All Tracks.
+    revealFolder(state.folders[0]);
+  } else {
+    // Reopen the tree as it was left, and bring the shown folder up to date.
+    for (const p of tree.expanded) loadChildren(p);
+    if (state.folder) importFolder(state.folder);
+  }
 }
 
 init();

@@ -76,22 +76,25 @@ ipcMain.on('decoder:result', (event, id, pcm) => {
   if (resolve) resolve(pcm);
 });
 
-function sendProgress(progress) {
-  if (win && !win.isDestroyed()) win.webContents.send('scan:progress', progress);
+function send(channel, payload) {
+  if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
 }
 
 function registerIpc() {
   ipcMain.handle('library:get', () => library.state());
 
+  // Adds a top-level folder to the folder tree; its contents are imported as
+  // they are browsed. `added` is the chosen folder, for the tree to reveal.
   ipcMain.handle('library:add-folder', async () => {
     const result = await dialog.showOpenDialog(win, {
       title: 'Add music folder',
       properties: ['openDirectory'],
     });
+    let added = null;
     if (!result.canceled && result.filePaths.length) {
-      await library.addFolder(result.filePaths[0], sendProgress);
+      added = await library.addFolder(result.filePaths[0]);
     }
-    return library.state();
+    return { ...library.state(), added };
   });
 
   ipcMain.handle('library:remove-folder', async (_event, folder) => {
@@ -99,8 +102,13 @@ function registerIpc() {
     return library.state();
   });
 
+  ipcMain.handle('library:list-dir', (_event, dir) => library.listDir(dir));
+  ipcMain.handle('library:import-dir', (_event, dir, recursive) =>
+    library.importDir(dir, { recursive: Boolean(recursive) })
+  );
+
   ipcMain.handle('library:rescan', async () => {
-    await library.rescan(sendProgress);
+    await library.rescan();
     return library.state();
   });
 
@@ -165,6 +173,8 @@ if (process.platform === 'linux') app.setDesktopName('opentunes.desktop');
 app.whenReady().then(async () => {
   library = new Library(app.getPath('userData'), { decodePcm: decodePcmInWindow });
   await library.load();
+  library.on('progress', (progress) => send('scan:progress', progress));
+  library.on('update', (update) => send('library:update', update));
   registerIpc();
   registerCoverProtocol();
   createWindow();

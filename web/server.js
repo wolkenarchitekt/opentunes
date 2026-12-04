@@ -24,7 +24,7 @@ const app = express();
 app.use(express.json({ limit: '30mb' }));
 app.use(express.static(path.join(__dirname, '..', 'renderer')));
 
-/* ---------- Scan progress via Server-Sent Events ---------- */
+/* ---------- Library events via Server-Sent Events ---------- */
 
 const sseClients = new Set();
 
@@ -45,12 +45,16 @@ app.get('/api/events', (req, res) => {
   req.on('close', () => sseClients.delete(res));
 });
 
-/* ---------- Library API ---------- */
+// Import/caching progress, and tracks as they are imported or removed.
+library.on('progress', (progress) => broadcast('scan', progress));
+library.on('update', (update) => broadcast('library', update));
 
-const onProgress = (progress) => broadcast('scan', progress);
+/* ---------- Library API ---------- */
 
 app.get('/api/library', (_req, res) => res.json(library.state()));
 
+// Adds a top-level folder to the folder tree; its contents are imported as
+// they are browsed. `added` is the folder, for the tree to reveal.
 app.post('/api/folders', async (req, res) => {
   const folder = typeof req.body.path === 'string' ? req.body.path : '';
   let stat = null;
@@ -60,8 +64,8 @@ app.post('/api/folders', async (req, res) => {
   if (!path.isAbsolute(folder) || !stat || !stat.isDirectory()) {
     return res.status(400).json({ error: `Not an absolute path to a directory on the server: ${folder}` });
   }
-  await library.addFolder(folder, onProgress);
-  res.json(library.state());
+  const added = await library.addFolder(folder);
+  res.json({ ...library.state(), added });
 });
 
 // Forgets a library folder and its tracks; files on disk are not touched.
@@ -74,8 +78,19 @@ app.delete('/api/folders', async (req, res) => {
   res.json(library.state());
 });
 
+// Subfolders for the folder tree; only inside the library's folders.
+app.get('/api/dirs', async (req, res) => {
+  res.json(await library.listDir(req.query.path));
+});
+
+// Imports a browsed folder: { path, recursive } -> { ok, tracks, removed }.
+app.post('/api/import', async (req, res) => {
+  const { path: dir, recursive } = req.body || {};
+  res.json(await library.importDir(dir, { recursive: recursive === true }));
+});
+
 app.post('/api/rescan', async (_req, res) => {
-  await library.rescan(onProgress);
+  await library.rescan();
   res.json(library.state());
 });
 
@@ -119,8 +134,8 @@ app.put('/api/waveform', async (req, res) => {
   res.json(await library.saveWaveform(filePath, peaks));
 });
 
-// Embedded cover art. Extraction parses the file, so covers are cached
-// in memory (library) and in the browser (Cache-Control).
+// Embedded cover art, from the library's on-disk cover cache (extracted on
+// first request if needed), and cached by the browser (Cache-Control).
 app.get('/api/cover', async (req, res) => {
   const filePath = req.query.path;
   const cover = typeof filePath === 'string' ? await library.readCover(filePath) : null;
