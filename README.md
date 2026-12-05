@@ -182,9 +182,10 @@ add `--lan`.
 | Esc | Close the tag editor or the column menu |
 | Media keys | Previous / next track |
 
-OpenTunes remembers the last track and its position, the sort order, the
-column layout, shuffle, volume, theme, whether the sidebar is hidden, and
-which folders are open and selected.
+OpenTunes remembers the selected track, the last track played and its
+position (it comes back paused there), the sort order, the column layout,
+shuffle, volume, theme, whether the sidebar is hidden, and which folders are
+open and selected.
 
 ### Search
 

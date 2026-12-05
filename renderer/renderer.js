@@ -60,6 +60,7 @@ const THEME_KEY = 'theme.v1'; // also read by prepaint.js before first paint
 const SIDEBAR_KEY = 'sidebarHidden.v1'; // '1' = hidden; also read by prepaint.js
 const SORT_KEY = 'sort.v1';
 const NOW_PLAYING_KEY = 'nowPlaying.v1'; // { path, time } of the current track
+const SELECTED_KEY = 'selectedTrack.v1'; // path of the selected track
 const TREE_KEY = 'folderTree.v1'; // { expanded: [paths], folder, recursive }
 
 const $ = (id) => document.getElementById(id);
@@ -945,14 +946,21 @@ function updateRowHighlights() {
   }
 }
 
-/* ---------- Keyboard selection ---------- */
+/* ---------- Selection ---------- */
+
+// Selects a track and remembers it for the next start (see restoreSession).
+// Callers update the table (updateRowHighlights).
+function setSelectedPath(path) {
+  state.selectedPath = path;
+  localStorage.setItem(SELECTED_KEY, path);
+}
 
 // Selects the track at a position in the current (filtered, sorted) list
 // and scrolls just enough to show it.
 function selectIndex(index) {
   if (!state.view.length) return;
   const i = Math.min(Math.max(index, 0), state.view.length - 1);
-  state.selectedPath = state.view[i].path;
+  setSelectedPath(state.view[i].path);
   updateRowHighlights();
   grid.ensureIndexVisible(i);
 }
@@ -1025,7 +1033,7 @@ function playTrack(path, { fromHistory = false, autoplay = true, startAt = 0 } =
   state.shufflePlayed.add(path);
   state.shuffleNext = null;
   state.playingPath = path;
-  state.selectedPath = path;
+  setSelectedPath(path);
   audio.src = window.api.audioUrl(path);
   if (startAt > 0) {
     audio.addEventListener('loadedmetadata', () => {
@@ -1058,17 +1066,22 @@ function renderNowPlaying() {
   }
 }
 
-/* ---------- Remembered track ---------- */
+/* ---------- Last session ---------- */
+
+// What the app was showing when it was closed comes back on the next start:
+// the folder (with the tree state, loadTreeState), the selected track, and
+// the track that was playing, paused at its position.
 
 let nowPlayingSavedTime = 0; // playback position of the last save
 
 function saveNowPlaying(time = audio.currentTime || 0) {
   if (!state.playingPath) return;
   nowPlayingSavedTime = time;
-  localStorage.setItem(NOW_PLAYING_KEY, JSON.stringify({ path: state.playingPath, time: Math.floor(time) }));
+  const tenths = Math.floor(time * 10) / 10;
+  localStorage.setItem(NOW_PLAYING_KEY, JSON.stringify({ path: state.playingPath, time: tenths }));
 }
 
-// Loads last session's track paused at its position and scrolls to it.
+// Loads last session's track, paused at its position.
 function restoreNowPlaying() {
   let saved = null;
   try {
@@ -1077,8 +1090,26 @@ function restoreNowPlaying() {
   if (!saved || typeof saved.path !== 'string' || !trackByPath(saved.path)) return;
   queueFromView();
   playTrack(saved.path, { autoplay: false, startAt: Number(saved.time) || 0 });
-  const index = state.view.findIndex((t) => t.path === saved.path);
-  if (index !== -1) grid.ensureIndexVisible(index, 'middle');
+}
+
+// Restores the playing and the selected track, and scrolls the table to the
+// selection (or else to the playing track). Runs once the library and the
+// folder's tracks are in the table.
+function restoreSession() {
+  // Read first: loading the playing track selects it.
+  const selected = localStorage.getItem(SELECTED_KEY);
+  restoreNowPlaying();
+  if (selected && trackByPath(selected)) {
+    setSelectedPath(selected);
+    updateRowHighlights();
+  }
+  for (const path of [state.selectedPath, state.playingPath]) {
+    const index = state.view.findIndex((t) => t.path === path);
+    if (index !== -1) {
+      grid.ensureIndexVisible(index, 'middle');
+      break;
+    }
+  }
 }
 
 /* ---------- Waveform ---------- */
@@ -1736,7 +1767,7 @@ function wireEvents() {
       setRating(path, parseInt(star.dataset.star, 10));
       return;
     }
-    state.selectedPath = path;
+    setSelectedPath(path);
     updateRowHighlights();
   });
   table.addEventListener('dblclick', (e) => {
@@ -1817,6 +1848,10 @@ function wireEvents() {
     drawWaveform();
     savePosition();
   });
+  // On quit. Electron drops a localStorage write made in pagehide when its
+  // window closes, but keeps one from beforeunload; browsers may skip
+  // beforeunload (mobile), so both save.
+  window.addEventListener('beforeunload', savePosition);
   window.addEventListener('pagehide', savePosition);
   $('waveform').addEventListener('click', (e) => {
     if (!audio.duration) return;
@@ -1922,7 +1957,7 @@ async function init() {
   wireEvents();
   drawWaveform();
   applyLibrary(await window.api.getLibrary());
-  restoreNowPlaying();
+  restoreSession();
   if (!treeRestored && state.folders.length) {
     // The folder tree is the default navigation: without a saved state, open
     // it at the first top-level folder rather than on All Tracks.
