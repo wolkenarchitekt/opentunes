@@ -15,6 +15,7 @@
     "electron": "^43.8.13"
   },
   "dependencies": {
+    "ag-grid-community": "^36.3.0",
     "express": "^5.2.1",
     "music-metadata": "^11.16.1",
     "node-taglib-sharp": "^6.0.3"

@@ -27,8 +27,11 @@ own machine or a Docker container, with the same interface in both.
   queries like `bpm:122-128 key:8a rating:>=4 imported:2026` into the
   search field to narrow the list down (see [Search](#search)).
 - **Your choice of columns.** Right-click the table header to show or hide
-  columns, drag headers to reorder them, drag their edges to resize them.
-  The layout is remembered.
+  columns, drag headers to reorder them, drag their edges to resize them
+  (Title takes up the remaining width; dragging its edge moves the border
+  with the next column). The layout is remembered. The table
+  is an [AG Grid](https://www.ag-grid.com/), which draws only the rows in
+  view, so long lists scroll smoothly.
 - **Tags go into the files, in the right places.** Edits are written with
   [node-taglib-sharp](https://github.com/benrr101/node-taglib-sharp). Ratings
   on MP3s go into Traktor's own `POPM` frame. BPM, key and label are written
@@ -160,7 +163,7 @@ add `--lan`.
 | Edit tags and album art | Right-click a track |
 | Sort | Click a column header; click again to reverse |
 | Show / hide columns | Right-click the table header |
-| Reorder / resize columns | Drag a header / drag its right edge |
+| Reorder / resize columns | Drag a header / drag its right edge. Title fills the remaining width; its edge moves the border with the next column |
 | Remove a folder | Hover a top-level folder in the sidebar and click ×; the files on disk are not touched |
 | Light / dark mode | Button at the top right. Starts dark |
 
@@ -241,7 +244,7 @@ play.
 |---|---|
 | `main.js`, `preload.js` | Electron main process: IPC, the `cover://` protocol for album art, `window.api` for the page |
 | `decoder-preload.js` | Hidden window that decodes waveforms with Electron's built-in decoder when ffmpeg isn't installed |
-| `renderer/` | The UI shared by both variants (`index.html`, `renderer.js`, `styles.css`); `api.js` provides `window.api` over HTTP in the browser |
+| `renderer/` | The UI shared by both variants (`index.html`, `renderer.js`, `styles.css`); the track table is [AG Grid Community](https://www.ag-grid.com/), loaded from `node_modules`; `api.js` provides `window.api` over HTTP in the browser |
 | `lib/library.js` | Shared engine: folder browsing and importing, tag reading and writing, `library.json`, waveform and cover caches |
 | `web/server.js` | Express server for the web app: REST API, audio streaming, cover art |
 | `Dockerfile`, `Argcfile.sh` | Container image and task runner |

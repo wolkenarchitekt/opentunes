@@ -2,8 +2,10 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <!-- The style-src nonce admits the <style> tags AG Grid injects for its
+       theme (GRID_STYLE_NONCE in renderer.js). -->
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; media-src 'self' file: blob:; style-src 'self'; img-src 'self' data: blob: cover:" />
+        content="default-src 'self'; media-src 'self' file: blob:; style-src 'self' 'nonce-opentunes-grid'; img-src 'self' data: blob: cover:" />
   <title>OpenTunes</title>
   <link rel="icon" type="image/svg+xml" href="assets/icon.svg" />
   <link rel="stylesheet" href="styles.css" />
@@ -83,11 +85,9 @@
           <span id="view-count"></span>
         </div>
         <div id="table-container">
-          <table id="tracks">
-            <!-- Right-click opens #columns-menu to show/hide columns -->
-            <thead><tr id="header-row"></tr></thead>
-            <tbody id="track-rows"></tbody>
-          </table>
+          <!-- Track table (AG Grid). Right-clicking the header opens
+               #columns-menu to show/hide columns. -->
+          <div id="tracks"></div>
           <div id="empty-state" class="hidden">
             <p id="empty-text">Your library is empty.</p>
             <button id="btn-add-folder-empty" class="accent-btn">Add a music folder</button>
@@ -213,6 +213,10 @@
     </div>
   </div>
 
+  <!-- The build without the legacy themes' CSS, which it would inject on
+       load. Electron loads it from node_modules next to renderer/; the web
+       server serves the same path (web/server.js). -->
+  <script src="../node_modules/ag-grid-community/dist/ag-grid-community.min.noStyle.js"></script>
   <script src="api.js"></script>
   <script src="renderer.js"></script>
 </body>

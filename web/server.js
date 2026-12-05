@@ -23,6 +23,10 @@ const app = express();
 // Large enough for album art, which tag saves carry base64-encoded.
 app.use(express.json({ limit: '30mb' }));
 app.use(express.static(path.join(__dirname, '..', 'renderer')));
+// AG Grid's browser bundle. The page loads it as ../node_modules/..., which
+// in Electron is the file next to renderer/ and here resolves to this path.
+const AG_GRID_BUNDLE = 'node_modules/ag-grid-community/dist/ag-grid-community.min.noStyle.js';
+app.get(`/${AG_GRID_BUNDLE}`, (_req, res) => res.sendFile(path.join(__dirname, '..', AG_GRID_BUNDLE)));
 
 /* ---------- Library events via Server-Sent Events ---------- */
 

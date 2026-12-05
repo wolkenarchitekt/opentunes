@@ -491,116 +491,56 @@ body {
   white-space: nowrap;
 }
 
-/* ---------- Track table ---------- */
+/* ---------- Track table (AG Grid) ---------- */
 
+/* Colors and sizes come from the grid's theme (gridTheme() in renderer.js);
+   these rules add the rest of the table's look. */
 #table-container {
   flex: 1;
-  overflow: auto;
-  padding: 0 24px 24px;
+  min-height: 0;
+  position: relative; /* for #empty-state */
+  display: flex;
+  flex-direction: column;
+  padding: 0 24px;
 }
 
-/* Fixed layout so header widths (user-resizable) drive the columns. */
-#tracks { width: 100%; border-collapse: collapse; table-layout: fixed; }
+#tracks { flex: 1; min-height: 0; }
 
-#tracks thead th {
-  position: sticky;
-  top: 0;
-  background: var(--bg);
-  color: var(--text-dim);
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  text-align: left;
-  padding: 12px;
-  border-bottom: 1px solid var(--border);
-  cursor: pointer;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  z-index: 10;
-}
+#tracks .ag-header-cell-text { text-transform: uppercase; letter-spacing: 0.06em; }
+#tracks .ag-header-cell:hover { color: var(--text); }
+#tracks .ag-header-cell-sorted-asc,
+#tracks .ag-header-cell-sorted-desc { color: var(--accent); }
 
-#tracks thead th:hover { color: var(--text); }
-#tracks thead th.sorted { color: var(--accent); }
+/* Sort arrow (the grid's icons option), 3px from the label on either side */
+#tracks .sort-arrow { font-size: 8px; }
+#tracks .ag-sort-indicator-icon { padding: 0 0 0 3px; }
+#tracks .ag-right-aligned-header .ag-sort-indicator-icon { padding: 0 3px 0 0; }
 
-/* Label shrinks (with ellipsis) before the sort arrow does. */
-.th-inner {
+/* Drag grip: hints on hover that headers can be reordered. It's the text of
+   the grid's own ::before, which covers the cell to paint its hover and
+   column-moving backgrounds, so its size and position are left alone. */
+#tracks .ag-header-cell::before {
+  content: '\22EE\22EE';
   display: flex;
   align-items: center;
-  gap: 3px;
-}
-
-#tracks thead th.num .th-inner { justify-content: flex-end; }
-
-.th-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.sort-arrow { flex-shrink: 0; font-size: 8px; }
-
-/* Drag grip: hints on hover that headers can be reordered */
-#tracks thead th::before {
-  content: '\22EE\22EE';
-  position: absolute;
-  left: 2px;
-  top: 50%;
-  transform: translateY(-50%);
+  padding-left: 2px;
   font-size: 8px;
   letter-spacing: -1px;
-  color: var(--text-faint);
-  opacity: 0;
-  transition: opacity 0.15s;
+  color: transparent;
 }
 
-#tracks thead th:hover::before { opacity: 1; }
+#tracks .ag-header-cell:hover::before { color: var(--text-faint); }
 
-/* Drop target indicators while reordering columns */
-#tracks thead th.drop-before { box-shadow: inset 3px 0 0 var(--accent); }
-#tracks thead th.drop-after { box-shadow: inset -3px 0 0 var(--accent); }
+/* The resize handle on a header's right edge shows on hover. */
+#tracks .ag-header-cell-resize:hover { --ag-header-column-resize-handle-color: var(--accent); }
 
-.col-resize {
-  position: absolute;
-  top: 0;
-  right: 0;
-  width: 8px;
-  height: 100%;
-  cursor: col-resize;
-}
+#tracks .ag-cell.col-title { color: var(--text); font-weight: 500; }
+#tracks .ag-cell.col-title.playing { color: var(--accent); }
 
-.col-resize::after {
-  content: '';
-  position: absolute;
-  top: 25%;
-  bottom: 25%;
-  right: 3px;
-  width: 2px;
-  background: transparent;
-}
+#tracks .ag-cell.col-cover { display: flex; align-items: center; padding: 0 4px 0 12px; }
 
-.col-resize:hover::after { background: var(--accent); }
-
-/* While dragging a column edge: consistent cursor, no text selection */
-body.col-resizing,
-body.col-resizing * {
-  cursor: col-resize !important;
-  user-select: none;
-}
-
-#tracks tbody td {
-  padding: 8px 12px;
-  color: var(--text-dim);
-  border-bottom: 1px solid var(--border-soft);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-#tracks tbody td.col-title { color: var(--text); font-weight: 500; }
-
-#tracks td.col-cover { padding: 4px 4px 4px 12px; }
+#tracks .ag-cell.col-url a { color: var(--accent); text-decoration: none; }
+#tracks .ag-cell.col-url a:hover { text-decoration: underline; }
 
 .cover-box {
   display: block;
@@ -632,20 +572,13 @@ body.col-resizing * {
   object-fit: cover;
 }
 
-#tracks tbody tr { cursor: default; }
-#tracks tbody tr:hover { background: var(--bg-hover); }
-#tracks tbody tr.selected { background: var(--bg-active); }
-#tracks tbody tr.playing td.col-title { color: var(--accent); }
-
-#tracks td.col-url a { color: var(--accent); text-decoration: none; }
-#tracks td.col-url a:hover { text-decoration: underline; }
-
-.num { text-align: right; }
-
 .stars { color: var(--star-off); letter-spacing: 2px; cursor: pointer; font-size: 13px; }
 .stars .on { color: var(--accent); }
 
+/* In place of the rows, below the grid's 37px header */
 #empty-state {
+  position: absolute;
+  inset: 37px 0 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1063,7 +996,9 @@ body.col-resizing * {
 
 /* ---------- Scrollbars ---------- */
 
-::-webkit-scrollbar { width: 12px; }
+/* Horizontal ones as thick as vertical ones: the track table's grid sizes
+   its horizontal scrollbar strip by the vertical scrollbar's width. */
+::-webkit-scrollbar { width: 12px; height: 12px; }
 ::-webkit-scrollbar-thumb { background: var(--scrollbar); border-radius: 6px; }
 ::-webkit-scrollbar-thumb:hover { background: var(--scrollbar-hover); }
 ::-webkit-scrollbar-track { background: transparent; }

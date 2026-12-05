@@ -14,7 +14,7 @@
           pname = "opentunes";
           inherit ((builtins.fromJSON (builtins.readFile ./package.json))) version;
           src = ./.;
-          npmDepsHash = "sha256-bJuMzpHrop1UoqYIOhWl+wY1Euz5C4ZBVd8WESgg2hY=";
+          npmDepsHash = "sha256-ovuZfI0YmpMm5cJnn+WiJMjcw0sDF5qdfFdh7XubMu4=";
           dontNpmBuild = true; # plain JS, nothing to compile
           # electron is a devDependency; use nixpkgs' build instead of downloading one.
           env.ELECTRON_SKIP_BINARY_DOWNLOAD = "1";

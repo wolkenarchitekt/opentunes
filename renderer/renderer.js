@@ -131,7 +131,13 @@ function loadColumnLayout() {
   } catch {}
 }
 
+// Saves the grid's column order and visibility, and the widths the user set
+// (state.columnWidths; the others follow the defaults in COLUMNS).
 function saveColumnLayout() {
+  const columns = grid.getColumnState();
+  state.columnOrder = columns.map((c) => c.colId);
+  state.visibleColumns = new Set(columns.filter((c) => !c.hide).map((c) => c.colId));
+  saveVisibleColumns();
   localStorage.setItem(COLUMN_ORDER_KEY, JSON.stringify(state.columnOrder));
   localStorage.setItem(COLUMN_WIDTHS_KEY, JSON.stringify(state.columnWidths));
 }
@@ -146,10 +152,8 @@ function buildColumnsMenu() {
     cb.type = 'checkbox';
     cb.checked = state.visibleColumns.has(col.id);
     cb.addEventListener('change', () => {
-      if (cb.checked) state.visibleColumns.add(col.id);
-      else state.visibleColumns.delete(col.id);
-      saveVisibleColumns();
-      render();
+      grid.setColumnsVisible([col.id], cb.checked);
+      saveColumnLayout();
     });
     label.append(cb, document.createTextNode(col.label));
     menu.appendChild(label);
@@ -188,7 +192,10 @@ function resetColumnLayout() {
   state.visibleColumns = new Set(DEFAULT_VISIBLE);
   state.columnOrder = COLUMNS.map((c) => c.id);
   state.columnWidths = {};
-  render();
+  grid.applyColumnState({
+    state: COLUMNS.map((col) => ({ colId: col.id, hide: !isColumnVisible(col), ...columnSize(col) })),
+    applyOrder: true,
+  });
 }
 
 /* ---------- Search / filter ---------- */
@@ -282,22 +289,23 @@ function saveSort() {
   localStorage.setItem(SORT_KEY, JSON.stringify(state.sort));
 }
 
-function compareTracks(a, b) {
-  const { column, dir } = state.sort;
-  let va = a[column];
-  let vb = b[column];
+// The grid's comparator for every column. Ties fall back to the title.
+function compareValues(va, vb, nodeA, nodeB, isDescending) {
   const empty = (v) => v == null || v === '';
-  if (empty(va) && empty(vb)) return 0;
-  if (empty(va)) return 1; // empties always last
-  if (empty(vb)) return -1;
+  if (empty(va) || empty(vb)) {
+    if (empty(va) && empty(vb)) return 0;
+    // Empties always last: the grid reverses the result for a descending
+    // sort, so reverse it here too.
+    return (empty(va) ? 1 : -1) * (isDescending ? -1 : 1);
+  }
   let result;
   if (typeof va === 'number' && typeof vb === 'number') {
     result = va - vb;
   } else {
     result = String(va).localeCompare(String(vb), undefined, { sensitivity: 'base', numeric: true });
   }
-  if (result === 0) result = a.title.localeCompare(b.title);
-  return result * dir;
+  if (result === 0) result = nodeA.data.title.localeCompare(nodeB.data.title);
+  return result;
 }
 
 /* ---------- Formatting ---------- */
@@ -324,246 +332,277 @@ function starsHtmlInto(el, rating, interactive) {
   }
 }
 
-/* ---------- Rendering ---------- */
+/* ---------- Track table (AG Grid) ---------- */
 
-function visibleColumnDefs() {
-  const byId = new Map(COLUMNS.map((c) => [c.id, c]));
-  return state.columnOrder
-    .map((id) => byId.get(id))
-    .filter((c) => c.always || state.visibleColumns.has(c.id));
-}
+// The table is an AG Grid (agGrid, loaded by index.html). It has every
+// library track as a row; the external filter shows the folder view's tracks
+// that match the search, and the grid sorts them. Column order, widths and
+// visibility are dragged, resized and toggled in the grid and saved from it.
 
-/* Column reordering: headers are draggable; drop before/after another header. */
-let dragColumnId = null;
+let grid = null; // the GridApi, set up by createTrackGrid()
 
-function moveColumn(sourceId, targetId, before) {
-  if (!sourceId || sourceId === targetId) return;
-  const order = state.columnOrder.filter((id) => id !== sourceId);
-  const at = order.indexOf(targetId);
-  if (at === -1) return;
-  order.splice(before ? at : at + 1, 0, sourceId);
-  state.columnOrder = order;
-  saveColumnLayout();
-  render();
-}
-
-function attachHeaderDrag(th, col) {
-  th.draggable = true;
-  th.addEventListener('dragstart', (e) => {
-    dragColumnId = col.id;
-    if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
-  });
-  th.addEventListener('dragover', (e) => {
-    if (!dragColumnId || dragColumnId === col.id) return;
-    e.preventDefault();
-    const rect = th.getBoundingClientRect();
-    const before = e.clientX < rect.left + rect.width / 2;
-    th.classList.toggle('drop-before', before);
-    th.classList.toggle('drop-after', !before);
-  });
-  th.addEventListener('dragleave', () => th.classList.remove('drop-before', 'drop-after'));
-  th.addEventListener('drop', (e) => {
-    e.preventDefault();
-    const before = th.classList.contains('drop-before');
-    th.classList.remove('drop-before', 'drop-after');
-    moveColumn(dragColumnId, col.id, before);
-    dragColumnId = null;
-  });
-  th.addEventListener('dragend', () => {
-    dragColumnId = null;
-    for (const cell of $('header-row').children) cell.classList.remove('drop-before', 'drop-after');
-  });
-}
-
-/* Column resizing: a thin handle on the right edge of each header. */
-
-// Set while a resize drag ends so the click it produces doesn't sort.
-let suppressSortClick = false;
-
-// Keeps the table wide enough for the current column widths; while a column
-// is dragged wider than the viewport this lets the edge follow the pointer
-// (the container scrolls) instead of squeezing the other columns.
-function applyTableMinWidth() {
-  const minWidth = visibleColumnDefs().reduce(
-    (sum, col) => sum + (state.columnWidths[col.id] || col.width || TITLE_MIN_WIDTH),
-    0
-  );
-  $('tracks').style.minWidth = `${minWidth}px`;
-}
-
-function makeResizeHandle(th, col) {
-  const handle = document.createElement('span');
-  handle.className = 'col-resize';
-  handle.addEventListener('click', (e) => e.stopPropagation());
-  handle.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return; // a right-click opens the column chooser instead
-    e.preventDefault();
-    e.stopPropagation();
-    try {
-      handle.setPointerCapture(e.pointerId); // keep receiving moves outside the window
-    } catch {}
-    const startX = e.clientX;
-    const startWidth = th.getBoundingClientRect().width;
-    th.draggable = false; // don't start a reorder-drag from the handle
-    document.body.classList.add('col-resizing'); // col-resize cursor everywhere
-    let frame = null;
-    let lastX = startX;
-    const apply = () => {
-      frame = null;
-      const width = Math.max(40, Math.round(startWidth + lastX - startX));
-      state.columnWidths[col.id] = width;
-      th.style.width = `${width}px`;
-      applyTableMinWidth();
-    };
-    const onMove = (ev) => {
-      lastX = ev.clientX;
-      // Coalesce moves to one layout per frame; reflowing the whole
-      // fixed-layout table on every pointermove is what felt sluggish.
-      if (!frame) frame = requestAnimationFrame(apply);
-    };
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove);
-      window.removeEventListener('pointerup', onUp);
-      if (frame) cancelAnimationFrame(frame);
-      apply();
-      th.draggable = true;
-      document.body.classList.remove('col-resizing');
-      saveColumnLayout();
-      // The pointerup also dispatches a click on the header; swallow it.
-      suppressSortClick = true;
-      setTimeout(() => {
-        suppressSortClick = false;
-      }, 0);
-    };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
-  });
-  return handle;
-}
+// The page's Content-Security-Policy (index.html) admits only <style> tags
+// with this nonce; AG Grid puts it on the ones it injects for its theme.
+const GRID_STYLE_NONCE = 'opentunes-grid';
 
 // Room the flexible title column needs before the table scrolls horizontally.
 // Chosen so the default columns fit a 1280px window without scrolling.
 const TITLE_MIN_WIDTH = 140;
 
-function renderHeader() {
-  const row = $('header-row');
-  row.innerHTML = '';
-  applyTableMinWidth();
-  for (const col of visibleColumnDefs()) {
-    const th = document.createElement('th');
-    th.classList.add(`col-${col.id}`);
-    const width = state.columnWidths[col.id] || col.width;
-    if (width) th.style.width = `${width}px`;
-    th.title =
-      (col.type === 'cover' ? 'Drag to reorder' : `Sort by ${col.label} · drag to reorder`) +
-      ' · right-click to show/hide columns';
-    if (col.type !== 'cover') {
-      // The cover column has no label and isn't sortable.
-      if (['number', 'duration'].includes(col.type)) th.classList.add('num');
-      // Label and sort arrow are separate so a narrow column truncates the
-      // label, never the arrow.
-      const inner = document.createElement('span');
-      inner.className = 'th-inner';
-      const label = document.createElement('span');
-      label.className = 'th-label';
-      label.textContent = col.label;
-      inner.appendChild(label);
-      if (state.sort.column === col.id) {
-        th.classList.add('sorted');
-        const arrow = document.createElement('span');
-        arrow.className = 'sort-arrow';
-        arrow.textContent = state.sort.dir === 1 ? '▲' : '▼';
-        inner.appendChild(arrow);
-      }
-      th.appendChild(inner);
-      th.addEventListener('click', () => {
-        if (suppressSortClick) return; // click was the tail end of a resize
-        if (state.sort.column === col.id) state.sort.dir *= -1;
-        else state.sort = { column: col.id, dir: 1 };
-        saveSort();
-        render();
-      });
-    }
-    attachHeaderDrag(th, col);
-    th.appendChild(makeResizeHandle(th, col));
-    row.appendChild(th);
-  }
+// AG Grid's Quartz theme in the app's look. The colors are the app's CSS
+// variables, so the table follows the light/dark switch by itself. The
+// header height also positions #empty-state (styles.css).
+function gridTheme() {
+  return agGrid.themeQuartz.withParams({
+    browserColorScheme: 'inherit',
+    fontFamily: 'inherit',
+    fontSize: 14,
+    backgroundColor: 'var(--bg)',
+    foregroundColor: 'var(--text)',
+    accentColor: 'var(--accent)',
+    borderColor: 'var(--border)',
+    chromeBackgroundColor: 'var(--bg)',
+    wrapperBorder: false,
+    wrapperBorderRadius: 0,
+    headerHeight: 37,
+    headerBackgroundColor: 'var(--bg)',
+    headerTextColor: 'var(--text-dim)',
+    headerFontSize: 11,
+    headerFontWeight: 600,
+    headerRowBorder: '1px solid var(--border)',
+    headerColumnBorder: false,
+    headerCellHoverBackgroundColor: 'transparent',
+    headerCellMovingBackgroundColor: 'var(--bg-active)',
+    headerColumnResizeHandleColor: 'transparent', // shown on hover (styles.css)
+    rowHeight: 37,
+    rowBorder: '1px solid var(--border-soft)',
+    columnBorder: false,
+    oddRowBackgroundColor: 'var(--bg)',
+    rowHoverColor: 'var(--bg-hover)',
+    selectedRowBackgroundColor: 'var(--bg-active)',
+    cellTextColor: 'var(--text-dim)',
+    cellHorizontalPadding: 12,
+  });
 }
 
-function renderRows() {
-  const tbody = $('track-rows');
-  tbody.innerHTML = '';
-  const cols = visibleColumnDefs();
-  const fragment = document.createDocumentFragment();
+function isColumnVisible(col) {
+  return col.always || state.visibleColumns.has(col.id);
+}
 
-  for (const track of state.view) {
-    const tr = document.createElement('tr');
-    tr.dataset.path = track.path;
-    if (track.path === state.selectedPath) tr.classList.add('selected');
-    if (track.path === state.playingPath) tr.classList.add('playing');
+// A column's width (the user's, else the default), or flex for the title
+// column, which takes up the remaining space.
+function columnSize(col) {
+  return col.width ? { width: state.columnWidths[col.id] || col.width, flex: null } : { flex: 1 };
+}
 
-    for (const col of cols) {
-      const td = document.createElement('td');
-      td.className = `col-${col.id}`;
-      switch (col.type) {
-        case 'cover': {
-          const box = document.createElement('span');
-          box.className = 'cover-box';
-          // Tracks the cover cache knows have no art just show the ♪
-          // placeholder. Others 404 if they have none; the img is dropped then.
-          if (!track.art || track.art.file) {
-            const img = document.createElement('img');
-            img.loading = 'lazy';
-            img.alt = '';
-            img.addEventListener('error', () => img.remove());
-            img.src = coverSrc(track);
-            box.appendChild(img);
-          }
-          td.appendChild(box);
-          break;
-        }
-        case 'rating': {
-          const span = document.createElement('span');
-          span.className = 'stars';
-          starsHtmlInto(span, track.rating, true);
-          td.appendChild(span);
-          break;
-        }
-        case 'url': {
-          if (track.url) {
-            const a = document.createElement('a');
-            a.href = track.url;
-            a.textContent = track.url.replace(/^https?:\/\//i, '');
-            a.title = track.url;
-            a.target = '_blank';
-            a.rel = 'noopener';
-            // Following the link should not also select or play the row.
-            a.addEventListener('click', (e) => e.stopPropagation());
-            a.addEventListener('dblclick', (e) => e.stopPropagation());
-            td.appendChild(a);
-          }
-          break;
-        }
-        case 'duration':
-          td.textContent = formatDuration(track.duration);
-          td.classList.add('num');
-          break;
-        case 'date':
-          td.textContent = formatDate(track[col.id]);
-          break;
-        case 'number':
-          td.textContent = track[col.id] ?? '';
-          td.classList.add('num');
-          break;
-        default:
-          td.textContent = track[col.id] ?? '';
-      }
-      tr.appendChild(td);
-    }
-    fragment.appendChild(tr);
+function columnDef(col) {
+  const def = {
+    colId: col.id,
+    field: col.id,
+    headerName: col.label,
+    headerTooltip: `Sort by ${col.label} · drag to reorder · right-click to show/hide columns`,
+    hide: !isColumnVisible(col),
+    lockVisible: Boolean(col.always),
+    ...columnSize(col),
+    // col-<id>: a handle on a column's header and cells for the CSS (and scripts).
+    headerClass: [`col-${col.id}`],
+    cellClass: [`col-${col.id}`],
+  };
+  if (state.sort.column === col.id) def.sort = state.sort.dir === 1 ? 'asc' : 'desc';
+  if (col.id === 'title') {
+    // It fills the rest of the table's width (see onColumnResized), and
+    // dragging its edge moves the border with the next column (see
+    // createTrackGrid). Fitting it to its text would only be undone.
+    def.minWidth = TITLE_MIN_WIDTH;
+    def.suppressAutoSize = true;
+    def.cellClassRules = { playing: ({ data }) => data.path === state.playingPath };
   }
-  tbody.appendChild(fragment);
-  renderEmptyState();
+  if (col.type === 'number' || col.type === 'duration') {
+    def.headerClass.push('ag-right-aligned-header');
+    def.cellClass.push('ag-right-aligned-cell');
+  }
+  switch (col.type) {
+    case 'cover':
+      // No label, not sortable. The value is the image URL.
+      delete def.field;
+      def.headerName = '';
+      def.headerTooltip = 'Drag to reorder · right-click to show/hide columns';
+      def.sortable = false;
+      def.valueGetter = ({ data }) => coverValue(data);
+      def.cellRenderer = coverCell;
+      break;
+    case 'rating':
+      def.cellRenderer = ratingCell;
+      break;
+    case 'url':
+      def.cellRenderer = urlCell;
+      break;
+    case 'duration':
+      def.valueFormatter = ({ value }) => formatDuration(value);
+      break;
+    case 'date':
+      def.valueFormatter = ({ value }) => formatDate(value);
+      break;
+  }
+  return def;
+}
+
+/* Cell renderers. They return elements: a string would be inserted as HTML. */
+
+// The cover column's value: the art's URL, or null for a track the cover
+// cache knows has no art (just the ♪ placeholder). Others 404 if they have
+// none; the img is dropped then.
+function coverValue(track) {
+  return track.art && !track.art.file ? null : coverSrc(track);
+}
+
+function coverCell({ value }) {
+  const box = document.createElement('span');
+  box.className = 'cover-box';
+  if (value) {
+    const img = document.createElement('img');
+    img.alt = '';
+    img.addEventListener('error', () => img.remove());
+    img.src = value;
+    box.appendChild(img);
+  }
+  return box;
+}
+
+// Clicking a star rates the track (see wireEvents).
+function ratingCell({ value }) {
+  const span = document.createElement('span');
+  span.className = 'stars';
+  starsHtmlInto(span, value, true);
+  return span;
+}
+
+// Following the link neither selects nor plays the row (see wireEvents).
+function urlCell({ value }) {
+  if (!value) return null;
+  const a = document.createElement('a');
+  a.href = value;
+  a.textContent = value.replace(/^https?:\/\//i, '');
+  a.title = value;
+  a.target = '_blank';
+  a.rel = 'noopener';
+  return a;
+}
+
+// What the table shows: the folder view's tracks that match the search.
+// key is the viewKey() the predicates were parsed for.
+const viewFilter = { key: null, predicates: [] };
+
+function createTrackGrid() {
+  const byId = new Map(COLUMNS.map((c) => [c.id, c]));
+  grid = agGrid.createGrid($('tracks'), {
+    theme: gridTheme(),
+    styleNonce: GRID_STYLE_NONCE,
+    columnDefs: state.columnOrder.map((id) => columnDef(byId.get(id))),
+    defaultColDef: {
+      sortable: true,
+      resizable: true,
+      minWidth: 40,
+      comparator: compareValues,
+      sortingOrder: ['asc', 'desc'], // a click reverses the sort; no unsorted state
+      cellDataType: false, // values show as they are, or as the column formats them
+    },
+    rowData: state.tracks,
+    getRowId: ({ data }) => data.path,
+    isExternalFilterPresent: () => Boolean(state.folder) || viewFilter.predicates.length > 0,
+    doesExternalFilterPass: ({ data }) => inViewFolder(data.path) && viewFilter.predicates.every((p) => p(data)),
+    // The selected row is state.selectedPath (see updateRowHighlights).
+    rowSelection: { mode: 'singleRow', checkboxes: false, enableClickSelection: false },
+    // The page handles the keys (see wireEvents), so nothing in the grid
+    // takes the focus.
+    suppressCellFocus: true,
+    suppressHeaderFocus: true,
+    suppressMultiSort: true,
+    suppressDragLeaveHidesColumns: true, // hiding columns is the column menu's job
+    suppressScrollOnNewData: true, // imports update the rows while you scroll
+    suppressOverlays: ['loading', 'noRows', 'noMatchingRows'], // #empty-state explains instead
+    animateRows: false, // rows would hop around while an import streams in
+    enableBrowserTooltips: true,
+    // Small arrows: each column's default width fits its label and one.
+    icons: {
+      sortAscending: '<span class="sort-arrow">▲</span>',
+      sortDescending: '<span class="sort-arrow">▼</span>',
+    },
+    // Grid events arrive asynchronously, after the grid has changed.
+    onSortChanged: () => {
+      const sorted = grid.getColumnState().find((c) => c.sort);
+      if (sorted) {
+        state.sort = { column: sorted.colId, dir: sorted.sort === 'asc' ? 1 : -1 };
+        saveSort();
+      }
+      syncView();
+    },
+    onColumnMoved: ({ finished, source }) => {
+      if (finished && source.startsWith('ui')) saveColumnLayout();
+    },
+    onColumnResized: ({ finished, source, columns }) => {
+      // Only widths the user dragged; 'flex' resizes follow the window.
+      if (!finished || source !== 'uiColumnResized') return;
+      for (const column of columns || []) {
+        const id = column.getColId();
+        if (id !== 'title') state.columnWidths[id] = column.getActualWidth();
+      }
+      saveColumnLayout();
+      // The title fills the rest again, as after a reload. While a column is
+      // dragged, the grid refits only flex columns to its right, so for one
+      // right of the title the table grows or leaves a gap; and the title,
+      // dragged itself, stops being flex.
+      grid.applyColumnState({ state: [{ colId: 'title', flex: 1 }] });
+    },
+    onBodyScroll: closeColumnsMenu,
+  });
+
+  // Dragging the title's edge takes the width from the next column, or gives
+  // it to it (the grid's "shift" resize, switched on for that drag only), so
+  // the table still fits. The grid reads the setting when the drag starts.
+  $('tracks').addEventListener(
+    'pointerdown',
+    (e) => {
+      if (!e.target.closest('.ag-header-cell.col-title .ag-header-cell-resize')) return;
+      grid.setGridOption('colResizeDefault', 'shift');
+      const done = () => {
+        window.removeEventListener('pointerup', done);
+        window.removeEventListener('pointercancel', done);
+        grid.setGridOption('colResizeDefault', undefined);
+      };
+      window.addEventListener('pointerup', done);
+      window.addEventListener('pointercancel', done);
+    },
+    true
+  );
+}
+
+// Brings the grid up to date with the tracks and the view's filter. It diffs
+// the tracks by path, so only rows that changed are redrawn.
+let gridRows = null; // the tracks array the grid has
+function updateGrid() {
+  const key = viewKey();
+  const filterChanged = viewFilter.key !== key;
+  if (filterChanged) {
+    viewFilter.key = key;
+    viewFilter.predicates = parseQuery($('search').value);
+  }
+  if (gridRows !== state.tracks) {
+    gridRows = state.tracks;
+    grid.setGridOption('rowData', state.tracks);
+  }
+  if (filterChanged) grid.onFilterChanged();
+}
+
+// Sets state.view to the tracks the table shows, in its order. Needed after
+// anything that changes them (render) or their order (sorting).
+function syncView() {
+  const view = [];
+  grid.forEachNodeAfterFilterAndSort((node) => view.push(node.data));
+  state.view = view;
+  // While the list playback started from is shown, the queue follows it
+  // (re-sorting, edits, newly imported tracks).
+  if (state.queue.key === viewKey()) state.queue.paths = view.map((t) => t.path);
 }
 
 // A message in place of the table: the library is empty, or the selected
@@ -618,14 +657,10 @@ function folderName(folder) {
 }
 
 function render() {
-  const predicates = parseQuery($('search').value);
-  state.view = state.tracks.filter((t) => inViewFolder(t.path) && predicates.every((p) => p(t)));
-  state.view.sort(compareTracks);
-  // While the list playback started from is shown, the queue follows it
-  // (re-sorting, edits, newly imported tracks).
-  if (state.queue.key === viewKey()) state.queue.paths = state.view.map((t) => t.path);
-  renderHeader();
-  renderRows();
+  updateGrid();
+  syncView();
+  updateRowHighlights();
+  renderEmptyState();
   renderViewHeader();
   renderSidebar();
   renderNowPlaying();
@@ -833,8 +868,8 @@ function selectFolder(folder) {
   state.folder = folder;
   saveTreeState();
   renderTree();
-  if (changed) $('table-container').scrollTop = 0;
   render();
+  if (changed && state.view.length) grid.ensureIndexVisible(0, 'top');
   if (folder) importFolder(folder);
 }
 
@@ -889,36 +924,37 @@ function mergeTracks(upserted = [], removed = []) {
   state.tracks = [...state.byPath.values()];
 }
 
-// Updates selection/playing classes without rebuilding the table, so the row
+// Shows the selected track as the grid's selected row, and the playing one
+// with its title in the accent color. Neither redraws the rows, so a row's
 // nodes survive between the two clicks of a double-click.
+let highlightedPlayingPath = null;
 function updateRowHighlights() {
-  for (const tr of $('track-rows').children) {
-    tr.classList.toggle('selected', tr.dataset.path === state.selectedPath);
-    tr.classList.toggle('playing', tr.dataset.path === state.playingPath);
+  const selected = state.selectedPath ? grid.getRowNode(state.selectedPath) : null;
+  if (selected) {
+    if (!selected.isSelected()) selected.setSelected(true); // deselects the previous one
+  } else if (grid.getSelectedNodes().length) {
+    grid.deselectAll();
+  }
+  if (highlightedPlayingPath !== state.playingPath) {
+    // Re-applies the title column's "playing" class rule.
+    const rowNodes = [highlightedPlayingPath, state.playingPath]
+      .map((p) => p && grid.getRowNode(p))
+      .filter(Boolean);
+    highlightedPlayingPath = state.playingPath;
+    grid.refreshCells({ rowNodes, columns: ['title'], force: true });
   }
 }
 
 /* ---------- Keyboard selection ---------- */
 
-// Scrolls just enough to show the row, keeping it out from under the
-// sticky header.
-function scrollRowIntoView(row) {
-  const container = $('table-container');
-  const top = container.getBoundingClientRect().top + $('header-row').getBoundingClientRect().height;
-  const bottom = container.getBoundingClientRect().top + container.clientHeight;
-  const r = row.getBoundingClientRect();
-  if (r.top < top) container.scrollTop -= top - r.top;
-  else if (r.bottom > bottom) container.scrollTop += r.bottom - bottom;
-}
-
-// Selects the track at a position in the current (filtered, sorted) list.
+// Selects the track at a position in the current (filtered, sorted) list
+// and scrolls just enough to show it.
 function selectIndex(index) {
   if (!state.view.length) return;
   const i = Math.min(Math.max(index, 0), state.view.length - 1);
   state.selectedPath = state.view[i].path;
   updateRowHighlights();
-  const row = $('track-rows').children[i];
-  if (row) scrollRowIntoView(row);
+  grid.ensureIndexVisible(i);
 }
 
 // Up/Down: previous/next track; starts at the first one when nothing in the
@@ -1041,8 +1077,8 @@ function restoreNowPlaying() {
   if (!saved || typeof saved.path !== 'string' || !trackByPath(saved.path)) return;
   queueFromView();
   playTrack(saved.path, { autoplay: false, startAt: Number(saved.time) || 0 });
-  const row = [...$('track-rows').children].find((tr) => tr.dataset.path === saved.path);
-  if (row) row.scrollIntoView({ block: 'center' });
+  const index = state.view.findIndex((t) => t.path === saved.path);
+  if (index !== -1) grid.ensureIndexVisible(index, 'middle');
 }
 
 /* ---------- Waveform ---------- */
@@ -1492,7 +1528,7 @@ function wireEditCover() {
   });
 
   // A file dropped anywhere else would make the window navigate to it. Other
-  // drags (column reordering) are left alone.
+  // drags are left alone.
   const isFileDrag = (e) => e.dataTransfer && e.dataTransfer.types.includes('Files');
   document.addEventListener('dragover', (e) => {
     if (!isFileDrag(e)) return;
@@ -1683,18 +1719,49 @@ function wireEvents() {
   });
   $('chk-subfolders').addEventListener('change', (e) => setRecursive(e.target.checked));
 
-  // Column chooser: right-click the table header.
-  $('tracks').tHead.addEventListener('contextmenu', (e) => {
-    e.preventDefault();
-    openColumnsMenu(e.clientX, e.clientY);
+  // Track table: a click selects a row (or rates it, on a star), a
+  // double-click plays it, a right-click edits its tags; a right-click on the
+  // header opens the column chooser. A link in the URL column just opens.
+  // These are DOM listeners rather than grid events, which arrive a tick late.
+  const table = $('tracks');
+  const rowPath = (e) => {
+    const row = e.target.closest('.ag-row');
+    return row && row.getAttribute('row-id'); // getRowId: the track's path
+  };
+  table.addEventListener('click', (e) => {
+    const path = rowPath(e);
+    if (!path || e.target.closest('a')) return;
+    const star = e.target.closest('[data-star]');
+    if (star) {
+      setRating(path, parseInt(star.dataset.star, 10));
+      return;
+    }
+    state.selectedPath = path;
+    updateRowHighlights();
   });
+  table.addEventListener('dblclick', (e) => {
+    const path = rowPath(e);
+    if (path && !e.target.closest('[data-star], a')) playFromView(path);
+  });
+  table.addEventListener('contextmenu', (e) => {
+    if (e.target.closest('.ag-header')) {
+      e.preventDefault();
+      openColumnsMenu(e.clientX, e.clientY);
+      return;
+    }
+    const path = rowPath(e);
+    if (!path) return;
+    e.preventDefault(); // the edit dialog replaces the browser's context menu
+    openEditModal(path);
+  });
+
   const outsideMenu = (e) => !$('columns-menu').contains(e.target);
   document.addEventListener('click', (e) => {
     if (outsideMenu(e)) closeColumnsMenu();
   });
   // A right-click anywhere else (e.g. a row's Edit Tags) closes it too.
   document.addEventListener('contextmenu', (e) => {
-    if (outsideMenu(e) && !e.target.closest('thead')) closeColumnsMenu();
+    if (outsideMenu(e) && !e.target.closest('.ag-header')) closeColumnsMenu();
   });
   // Capture phase: the global shortcut handler ignores keys typed into the
   // menu's checkboxes.
@@ -1708,8 +1775,8 @@ function wireEvents() {
     },
     true
   );
-  // It's placed at the pointer, so it would float off once things move.
-  $('table-container').addEventListener('scroll', closeColumnsMenu);
+  // It's placed at the pointer, so it would float off once things move
+  // (also when the table scrolls: onBodyScroll in createTrackGrid).
   window.addEventListener('resize', closeColumnsMenu);
   window.addEventListener('blur', closeColumnsMenu);
 
@@ -1718,30 +1785,6 @@ function wireEvents() {
 
   $('btn-sidebar').addEventListener('click', () => setSidebarHidden(!sidebarHidden()));
   setSidebarHidden(sidebarHidden(), { save: false });
-
-  const tbody = $('track-rows');
-  tbody.addEventListener('click', (e) => {
-    const star = e.target.closest('[data-star]');
-    const row = e.target.closest('tr');
-    if (!row) return;
-    if (star) {
-      setRating(row.dataset.path, parseInt(star.dataset.star, 10));
-      return;
-    }
-    state.selectedPath = row.dataset.path;
-    updateRowHighlights();
-  });
-  tbody.addEventListener('dblclick', (e) => {
-    if (e.target.closest('[data-star]')) return;
-    const row = e.target.closest('tr');
-    if (row) playFromView(row.dataset.path);
-  });
-  tbody.addEventListener('contextmenu', (e) => {
-    const row = e.target.closest('tr');
-    if (!row) return;
-    e.preventDefault(); // the edit dialog replaces the browser's context menu
-    openEditModal(row.dataset.path);
-  });
 
   // Player controls
   $('btn-play').addEventListener('click', togglePlay);
@@ -1875,6 +1918,7 @@ async function init() {
   loadColumnLayout();
   loadSort();
   const treeRestored = loadTreeState();
+  createTrackGrid();
   wireEvents();
   drawWaveform();
   applyLibrary(await window.api.getLibrary());
