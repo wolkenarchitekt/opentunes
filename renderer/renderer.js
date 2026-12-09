@@ -1755,9 +1755,13 @@ function wireEvents() {
   // header opens the column chooser. A link in the URL column just opens.
   // These are DOM listeners rather than grid events, which arrive a tick late.
   const table = $('tracks');
+  // The row's track path, through the grid's row model. Not the row-id
+  // attribute: AG Grid HTML-escapes it, so a path with ' & " < > (N'to.mp3)
+  // reads back as N&#39;to.mp3 and matches no track.
   const rowPath = (e) => {
-    const row = e.target.closest('.ag-row');
-    return row && row.getAttribute('row-id'); // getRowId: the track's path
+    const index = e.target.closest('.ag-row')?.getAttribute('row-index');
+    const node = /^\d+$/.test(index || '') ? grid.getDisplayedRowAtIndex(Number(index)) : null;
+    return node && node.data ? node.data.path : null;
   };
   table.addEventListener('click', (e) => {
     const path = rowPath(e);
